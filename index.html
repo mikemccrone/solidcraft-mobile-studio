@@ -40,13 +40,12 @@
     }
     .hidden { display: none !important; }
 
-    /* Main Split Shell: Mobile Portrait = Top 3D + Bottom Open Assistant; Desktop/Landscape = Left 3D + Right Sidebar */
+    /* Deterministic Fixed Split Geometry: Eliminates winit ResizeObserver swapchain feedback loops! */
     #mainShell {
-      display: flex; flex-direction: column;
-      width: 100vw; height: 100dvh; overflow: hidden;
+      position: fixed; inset: 0; overflow: hidden;
     }
     #viewportPane {
-      position: relative; flex: 1 1 auto; min-height: 170px;
+      position: fixed; top: 0; left: 0; right: 0; bottom: var(--panel-h, 44dvh);
       background: #1b2028; overflow: hidden;
     }
     #appViewport {
@@ -113,22 +112,24 @@
 
     /* Open-by-Default Assistant & Assembly Workspace Panel */
     #studioPanel {
-      flex: 0 0 auto;
+      position: fixed; left: 0; right: 0; bottom: 0;
       height: var(--panel-h, 44dvh);
       background: var(--panel);
       border-top: 1px solid var(--border);
       display: flex; flex-direction: column;
       z-index: 500; overflow: hidden;
       padding-bottom: env(safe-area-inset-bottom);
-      transition: height 0.18s ease, width 0.18s ease;
     }
     body[data-panel-size="tall"] { --panel-h: 68dvh; }
     body[data-panel-size="collapsed"] { --panel-h: 44px; }
     body[data-panel-size="collapsed"] .panel-body { display: none !important; }
 
     @media (min-width: 860px) {
-      #mainShell { flex-direction: row; }
+      #viewportPane {
+        top: 0; left: 0; bottom: 0; right: var(--sidebar-w, 390px);
+      }
       #studioPanel {
+        top: 0; right: 0; bottom: 0; left: auto;
         width: var(--sidebar-w, 390px);
         height: 100dvh !important;
         border-top: none;
@@ -565,8 +566,10 @@
     // 2. Android / Mobile Background Stability: Use WebGL2 backend (~60% lower RAM than Dawn WebGPU & resilient to Android surface pause/resume)
     const IS_MOBILE_OS = /\bAndroid|iPhone|iPad|iPod\b/i.test(navigator.userAgent || '');
     try {
-      if (localStorage.getItem('solidcraft.webgl') === null) {
+      if (IS_MOBILE_OS && localStorage.getItem('solidcraft.webgl') === null) {
         localStorage.setItem('solidcraft.webgl', '1');
+      } else if (!IS_MOBILE_OS) {
+        localStorage.removeItem('solidcraft.webgl');
       }
       const prefs = JSON.parse(localStorage.getItem('solidcraft.prefs') || '{}');
       if (prefs.usage_statistics === undefined) {
