@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>SolidCraft Mobile Studio · Custom Touch CAD Web App</title>
+  <meta name="theme-color" content="#111622" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/32x32/io.tangencylabs.solidcraft.png" />
+  <link rel="apple-touch-icon" href="icons/256x256/io.tangencylabs.solidcraft.png" />
+  <link rel="modulepreload" href="./solidcraft-web-7fbfae90f8f8f754.js" />
+  <link rel="stylesheet" href="./loading-634fa0b5b7122e99.css" />
+  <style>
+    :root {
+      --bg: #0e131d;
+      --bar: rgba(17, 23, 36, 0.95);
+      --surface: #182133;
+      --border: #2b3956;
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-bg: rgba(56, 189, 248, 0.20);
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100dvh;
+      overflow: hidden; background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      overscroll-behavior: none; touch-action: none;
+    }
+    #appViewport {
+      position: fixed; inset: 0; bottom: var(--dock-h, 84px);
+      overflow: hidden; background: #1c2026;
+    }
+    body.dock-minimized { --dock-h: 0px; }
+    #canvasStage {
+      width: 100%; height: 100%;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+    #solidcraft_canvas {
+      width: 100% !important;
+      height: 100% !important;
+      display: block;
+      touch-action: none;
+      outline: none;
+    }
+
+    /* Boot Progress Overlay */
+    #bootOverlay {
+      position: fixed; inset: 0; z-index: 9000;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 35%, #172236 0%, #0b0f18 75%);
+      padding: 24px; text-align: center; transition: opacity 0.25s ease;
+    }
+    #bootOverlay.done { opacity: 0; pointer-events: none; }
+    .boot-card {
+      width: min(380px, 90vw);
+      background: rgba(19, 27, 44, 0.94);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px 20px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+    }
+    .boot-logo { width: 52px; height: 52px; margin-bottom: 10px; }
+    .boot-title { font-size: 17px; font-weight: 800; margin-bottom: 4px; }
+    .boot-sub { font-size: 12.5px; color: var(--muted); margin-bottom: 16px; line-height: 1.4; }
+    .prog-track {
+      width: 100%; height: 8px; border-radius: 999px;
+      background: #0b101b; border: 1px solid #24314a; overflow: hidden;
+    }
+    .prog-fill {
+      height: 100%; width: 4%;
+      background: linear-gradient(90deg, #0284c7, #38bdf8, #818cf8);
+      border-radius: 999px; transition: width 0.15s ease;
+    }
+    .prog-meta {
+      margin-top: 9px; font-size: 11.5px; color: #bae6fd;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* Floating Status + UI Magnifier Reset Pill */
+    #hudTopRight {
+      position: fixed; top: max(6px, env(safe-area-inset-top)); right: 6px;
+      z-index: 500; display: flex; gap: 5px; align-items: center; pointer-events: auto;
+    }
+    .hud-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 9px; border-radius: 999px;
+      background: rgba(14, 19, 29, 0.88); backdrop-filter: blur(8px);
+      border: 1px solid var(--border); color: var(--fg);
+      font-size: 11px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+    }
+    .hud-pill.warn { border-color: #f59e0b; color: #fde68a; }
+    .dot-ok { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+    .hidden { display: none !important; }
+
+    /* Bottom Mobile CAD Thumb Dock — Sized so ALL primary zoom/orbit controls fit 390px without scrolling! */
+    #mobileDock {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      height: var(--dock-h, 84px); z-index: 600;
+      background: var(--bar); backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; justify-content: center;
+      padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+      gap: 5px; user-select: none;
+    }
+    body.dock-minimized #mobileDock { display: none; }
+    #restoreDockBtn {
+      position: fixed; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));
+      z-index: 650;
+    }
+    .dock-row {
+      display: flex; align-items: center; gap: 4px;
+      overflow-x: auto; scrollbar-width: none; white-space: nowrap;
+    }
+    .dock-row::-webkit-scrollbar { display: none; }
+    .m-btn {
+      flex: 0 0 auto;
+      padding: 6px 8px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--fg); font-size: 11.5px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 3px;
+    }
+    .m-btn.active {
+      background: var(--accent-bg); border-color: var(--accent); color: #7dd3fc;
+    }
+    .m-btn.cta {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: #38bdf8; color: #fff;
+    }
+
+    /* Vibe Prompt & File Drawer */
+    #vibeDrawer {
+      position: fixed; left: 8px; right: 8px;
+      bottom: calc(var(--dock-h, 84px) + 8px);
+      max-width: 540px; margin: 0 auto; z-index: 700;
+      background: rgba(17, 24, 39, 0.98); backdrop-filter: blur(16px);
+      border: 1px solid var(--border); border-radius: 16px;
+      padding: 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+    }
+    .vibe-hdr {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 10px; font-size: 13px; font-weight: 700; color: #bae6fd;
+    }
+    .vibe-chips {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none;
+    }
+    .vibe-form { display: flex; gap: 6px; }
+    .vibe-inp {
+      flex: 1; padding: 9px 11px; border-radius: 10px;
+      border: 1px solid var(--border); background: #0b101b;
+      color: #fff; font-size: 13.5px; outline: none;
+    }
+    .vibe-inp:focus { border-color: var(--accent); }
+    .vibe-status { margin-top: 8px; font-size: 11.5px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div id="bootOverlay">
+    <div class="boot-card">
+      <img class="boot-logo" src="loading-logo.svg" alt="SolidCraft" />
+      <div class="boot-title">SolidCraft Mobile Studio</div>
+      <div class="boot-sub">24/7 Serverless Rust + WebGPU CAD · Solved Mobile Pinch-Zoom &amp; Orbit</div>
+      <div class="prog-track"><div id="progFill" class="prog-fill"></div></div>
+      <div id="progMeta" class="prog-meta">Initializing WASM cache…</div>
+    </div>
+  </div>
+
+  <div id="solidcraft_loading" class="hidden" role="status"></div>
+
+  <div id="hudTopRight">
+    <button id="uiZoomReset" class="hud-pill warn hidden" onclick="resetUiMagnifier()">🔍 100% · 1:1</button>
+    <span id="livePill" class="hud-pill"><span class="dot-ok"></span><span id="liveModeTxt">Booting…</span></span>
+  </div>
+
+  <div id="appViewport">
+    <div id="canvasStage">
+      <canvas id="solidcraft_canvas"></canvas>
+    </div>
+  </div>
+
+  <button id="restoreDockBtn" class="hud-pill hidden" onclick="toggleDockMinimized(false)">🛠 Touch Controls</button>
+
+  <section id="vibeDrawer" class="hidden">
+    <div class="vibe-hdr">
+      <span>✨ Vibe CAD &amp; File Open/Save</span>
+      <button class="m-btn" onclick="toggleVibeDrawer(false)">✕ Close</button>
+    </div>
+    <div class="vibe-chips">
+      <button class="m-btn" onclick="triggerOpenFile()">📂 Open .SC / .STEP</button>
+      <button class="m-btn" onclick="downloadScFile()">💾 Save .SC</button>
+      <button class="m-btn" onclick="loadPreset('optics_housing')">📦 Optics Housing</button>
+      <button class="m-btn" onclick="loadPreset('nema17_bracket')">🔩 NEMA-17 Bracket</button>
+      <button class="m-btn" onclick="applyVibeText('Add 20mm center boss 10mm tall with 8mm bore')">+ Boss &amp; Bore</button>
+      <button class="m-btn" onclick="applyVibeText('L=124 mm')">Widen L=124mm</button>
+    </div>
+    <form class="vibe-form" onsubmit="event.preventDefault(); submitVibeInput();">
+      <input id="vibeInput" class="vibe-inp" type="text" placeholder="e.g. Create 110x70x32 mm enclosure with 3mm wall, or L=130 mm…" autocomplete="off" />
+      <button type="submit" class="m-btn cta">Run</button>
+    </form>
+    <div id="vibeStatus" class="vibe-status">Runs in &lt;15 ms on SolidCraft's in-browser Rust B-rep kernel. Tap 📂 Open to load Al_3DPrint.sc from Google Drive!</div>
+  </section>
+
+  <input id="scFilePicker" type="file" accept=".sc,.json,.solidcraft,.step,.stp,.stl,.3mf" class="hidden" onchange="handleFileSelected(event)" />
+
+  <footer id="mobileDock">
+    <!-- Row 1: Fits 100% inside 390px phone screen with zero horizontal scrolling needed! -->
+    <div class="dock-row">
+      <button class="m-btn active" id="btnModeOrbit" data-tmode="orbit" onclick="setTouchMode('orbit')">🔄 Orbit</button>
+      <button class="m-btn" id="btnModePan" data-tmode="pan" onclick="setTouchMode('pan')">✋ Pan</button>
+      <button class="m-btn" id="btnModePick" data-tmode="pick" onclick="setTouchMode('pick')">👆 Pick</button>
+      <button class="m-btn" id="btnModeMagnify" data-tmode="uizoom" onclick="setTouchMode('uizoom')">🔍 UI</button>
+      <button class="m-btn" id="btnZoomIn" onclick="zoomByFactor(1.42)" title="Zoom In">＋</button>
+      <button class="m-btn" id="btnZoomOut" onclick="zoomByFactor(0.70)" title="Zoom Out">－</button>
+      <button class="m-btn" id="btnFit" onclick="fitAndSyncCamera()">Fit</button>
+    </div>
+    <!-- Row 2: Vibe CAD, Open/Save, Standard Views & Quick Keys -->
+    <div class="dock-row">
+      <button class="m-btn cta" onclick="toggleVibeDrawer()">✨ Vibe / Open</button>
+      <button class="m-btn" onclick="applyStdView('view.isometric')">Iso</button>
+      <button class="m-btn" onclick="applyStdView('view.top')">Top</button>
+      <button class="m-btn" onclick="applyStdView('view.front')">Front</button>
+      <button class="m-btn" onclick="execCmd('edit.undo')">↩</button>
+      <button class="m-btn" onclick="execCmd('edit.redo')">↪</button>
+      <button class="m-btn" onclick="sendCanvasKey('Escape')">Esc</button>
+      <button class="m-btn" onclick="sendCanvasKey('Enter')">↵</button>
+      <button class="m-btn" onclick="toggleCompactRibbon()">📱 UI</button>
+      <button class="m-btn" onclick="execCmd('view.browser')">🌳</button>
+      <button class="m-btn" onclick="toggleDockMinimized(true)">⬇</button>
+    </div>
+  </footer>
+
+  <script type="module">
+    const WASM_FILENAME = 'solidcraft-web-7fbfae90f8f8f754_bg.wasm';
+    const JS_FILENAME = './solidcraft-web-7fbfae90f8f8f754.js';
+    const WASM_CACHE_NAME = 'solidcraft-mobile-wasm-v0541';
+    const AUTOSAVE_KEY = 'solidcraft_mobile_autosave_sc_v2';
+
+    // Unregister any legacy service worker so index.html updates immediately while WASM stays cached in CacheStorage
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+    }
+
+    // Pre-dismiss usage statistics notice in preferences before WASM boots so mobile viewport starts 100% clear
+    try {
+      const existingPrefs = JSON.parse(localStorage.getItem('solidcraft.prefs') || '{}');
+      if (existingPrefs.usage_statistics === undefined) {
+        existingPrefs.usage_statistics = false;
+        localStorage.setItem('solidcraft.prefs', JSON.stringify(existingPrefs));
+      }
+    } catch (_) {}
+
+    let scApi = null;
+    let touchMode = 'orbit'; // 'orbit' | 'pan' | 'pick' | 'uizoom'
+    let uiScale = 1.0, uiTx = 0, uiTy = 0;
+    let compactRibbon = window.innerWidth < 900;
+    let activeDesignName = 'CloudOpticsHousing';
+
+    // Exact tracked 3D camera state (populated by view.isometric / view.apply — 100% deterministic!)
+    let liveCam = {
+      target: [0, 0, 14],
+      yaw: -0.7853981633974483,
+      pitch: 0.6154797086703874,
+      distance: 190.0,
+      fov: 0.0,
+      roll: 0.0,
+    };
+
+    const progFill = document.getElementById('progFill');
+    const progMeta = document.getElementById('progMeta');
+    const liveModeTxt = document.getElementById('liveModeTxt');
+
+    function setProgress(pct, label) {
+      progFill.style.width = `${Math.max(4, Math.min(100, pct))}%`;
+      progMeta.textContent = label;
+    }
+
+    function buildCleanCamera(cam, overrides = {}) {
+      return {
+        target: overrides.target || cam.target || [0, 0, 0],
+        yaw: typeof overrides.yaw === 'number' ? overrides.yaw : (cam.yaw ?? -0.7854),
+        pitch: typeof overrides.pitch === 'number' ? overrides.pitch : (cam.pitch ?? 0.6155),
+        distance: typeof overrides.distance === 'number' ? overrides.distance : (cam.distance ?? 190),
+        fov: typeof cam.fov === 'number' ? cam.fov : 0,
+        roll: typeof cam.roll === 'number' ? cam.roll : 0,
+      };
+    }
+
+    async function commitCamera(nextCam) {
+      if (!scApi) return;
+      const payload = buildCleanCamera(nextCam);
+      liveCam = { ...liveCam, ...payload };
+      try {
+        const res = await scApi.execute('view.apply', { camera: payload });
+        if (res && res.camera) liveCam = { ...liveCam, ...res.camera };
+      } catch (_) {}
+    }
+
+    window.applyStdView = async function(viewCmd) {
+      if (!scApi) return;
+      try {
+        const res = await scApi.execute(viewCmd, {});
+        if (res && res.camera) liveCam = { ...liveCam, ...res.camera };
+      } catch (_) {}
+    };
+
+    window.fitAndSyncCamera = async function() {
+      if (!scApi) return;
+      try {
+        await scApi.execute('view.fit', {});
+        // Estimate fitted distance from bounding box while preserving current yaw/pitch!
+        const info = await scApi.inspect({ measure: true });
+        const bodies = info?.measure?.bodies || [];
+        if (bodies.length && bodies[0].bbox) {
+          let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+          bodies.forEach(b => {
+            if (!b.bbox) return;
+            for (let k = 0; k < 3; k++) {
+              mn[k] = Math.min(mn[k], b.bbox.min[k]);
+              mx[k] = Math.max(mx[k], b.bbox.max[k]);
+            }
+          });
+          if (isFinite(mn[0])) {
+            const cx = 0.5 * (mn[0] + mx[0]), cy = 0.5 * (mn[1] + mx[1]), cz = 0.5 * (mn[2] + mx[2]);
+            const diag = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
+            const aspect = Math.max(0.45, window.innerWidth / Math.max(240, window.innerHeight - 84));
+            const dist = Math.max(20, (diag * 1.35) / Math.min(1.0, aspect));
+            await commitCamera({ ...liveCam, target: [cx, cy, cz], distance: dist });
+          }
+        }
+      } catch (_) {}
+    };
+
+    // Exact 60 FPS Camera Zoom (works identically from 2-finger pinch AND ＋/－ buttons!)
+    window.zoomByFactor = async function(factor) {
+      const safeFactor = Math.max(0.2, Math.min(5.0, factor));
+      const nextDist = Math.max(2.0, Math.min(80000, (liveCam.distance || 190) / safeFactor));
+      await commitCamera({ ...liveCam, distance: nextDist });
+      return liveCam.distance;
+    };
+    window.__solidcraftMobilePinch = window.zoomByFactor;
+
+    // Intercept fetch requests for the 181MB .wasm so worker & main thread share our decompressed CacheStorage entry!
+    let cachedWasmBytes = null;
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async function(...args) {
+      const urlStr = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+      if (urlStr.endsWith(WASM_FILENAME)) {
+        if (cachedWasmBytes) {
+          return new Response(cachedWasmBytes.slice(0), { headers: { 'Content-Type': 'application/wasm' } });
+        }
+        try {
+          const cache = await caches.open(WASM_CACHE_NAME);
+          const hit = await cache.match(WASM_FILENAME);
+          if (hit) return hit;
+        } catch (_) {}
+      }
+      return nativeFetch(...args);
+    };
+
+    async function loadWasmBytesWithCache() {
+      try {
+        if ('caches' in window) {
+          const cache = await caches.open(WASM_CACHE_NAME);
+          const hit = await cache.match(WASM_FILENAME);
+          if (hit) {
+            setProgress(92, 'Loading cached SolidCraft engine from device…');
+            const buf = await hit.arrayBuffer();
+            if (buf && buf.byteLength > 100_000_000) {
+              cachedWasmBytes = buf;
+              return buf;
+            }
+          }
+        }
+      } catch (_) {}
+
+      const mf = await nativeFetch('./wasm/manifest.json').then(r => r.json());
+      const totalBytes = mf.compressed_bytes || 67000000;
+      const loadedPerPart = new Array(mf.parts.length).fill(0);
+
+      const updateDl = () => {
+        const sum = loadedPerPart.reduce((a, b) => a + b, 0);
+        const pct = Math.min(82, Math.round((sum / totalBytes) * 82));
+        setProgress(pct, `Downloading CAD Engine: ${(sum / 1048576).toFixed(1)} / ${(totalBytes / 1048576).toFixed(1)} MB (cached offline after 1st run)`);
+      };
+
+      const chunks = await Promise.all(mf.parts.map(async (part, idx) => {
+        const resp = await nativeFetch(`./${part.file}`);
+        if (!resp.ok) throw new Error(`Chunk ${part.file} HTTP ${resp.status}`);
+        if (!resp.body) {
+          const ab = await resp.arrayBuffer();
+          loadedPerPart[idx] = ab.byteLength;
+          updateDl();
+          return new Uint8Array(ab);
+        }
+        const reader = resp.body.getReader();
+        const pieces = [];
+        let len = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          pieces.push(value);
+          len += value.byteLength;
+          loadedPerPart[idx] = len;
+          updateDl();
+        }
+        const out = new Uint8Array(len);
+        let off = 0;
+        for (const p of pieces) { out.set(p, off); off += p.byteLength; }
+        return out;
+      }));
+
+      setProgress(88, 'Decompressing 181 MB Rust B-Rep Kernel…');
+      const gzBlob = new Blob(chunks, { type: 'application/gzip' });
+      const decompressedStream = gzBlob.stream().pipeThrough(new DecompressionStream('gzip'));
+      const wasmBuf = await new Response(decompressedStream).arrayBuffer();
+      cachedWasmBytes = wasmBuf;
+
+      try {
+        if ('caches' in window) {
+          const cache = await caches.open(WASM_CACHE_NAME);
+          await cache.put(WASM_FILENAME, new Response(wasmBuf.slice(0), { headers: { 'Content-Type': 'application/wasm' } }));
+        }
+      } catch (_) {}
+      return wasmBuf;
+    }
+
+    function updateStatusPill() {
+      const labels = {
+        orbit: '1F Orbit · 2F Pinch/Pan',
+        pan: '1F Pan · 2F Pinch',
+        pick: '1F Pick/UI · 2F Pinch/Pan',
+        uizoom: '2F Magnify UI · 1F Tap',
+      };
+      liveModeTxt.textContent = labels[touchMode] || 'Ready';
+    }
+
+    window.setTouchMode = async function(mode) {
+      touchMode = mode;
+      document.querySelectorAll('[data-tmode]').forEach(b => b.classList.toggle('active', b.dataset.tmode === mode));
+      updateStatusPill();
+      if (!scApi) return;
+      try {
+        if (mode === 'orbit') await scApi.execute('view.tool', { tool: 'orbit' });
+        else if (mode === 'pan') await scApi.execute('view.tool', { tool: 'pan' });
+        else await scApi.execute('view.tool', { tool: 'none' });
+      } catch (_) {}
+    };
+
+    window.execCmd = async function(cmd, params = {}) {
+      if (!scApi) return;
+      try { await scApi.execute(cmd, params); } catch (_) {}
+    };
+
+    window.toggleCompactRibbon = async function() {
+      compactRibbon = !compactRibbon;
+      await execCmd('view.ribbon_tabs_only', { on: compactRibbon });
+    };
+
+    window.toggleDockMinimized = function(min) {
+      document.body.classList.toggle('dock-minimized', !!min);
+      document.getElementById('restoreDockBtn').classList.toggle('hidden', !min);
+      if (min) toggleVibeDrawer(false);
+      window.dispatchEvent(new Event('resize'));
+    };
+
+    window.toggleVibeDrawer = function(force) {
+      const el = document.getElementById('vibeDrawer');
+      const show = typeof force === 'boolean' ? force : el.classList.contains('hidden');
+      el.classList.toggle('hidden', !show);
+      if (show) document.getElementById('vibeInput').focus();
+    };
+
+    window.sendCanvasKey = function(key) {
+      const c = document.getElementById('solidcraft_canvas');
+      if (!c) return;
+      c.focus();
+      const opts = { key, code: key, bubbles: true, cancelable: true };
+      c.dispatchEvent(new KeyboardEvent('keydown', opts));
+      c.dispatchEvent(new KeyboardEvent('keyup', opts));
+    };
+
+    function applyUiTransform() {
+      const stage = document.getElementById('canvasStage');
+      const btn = document.getElementById('uiZoomReset');
+      if (uiScale <= 1.02) {
+        uiScale = 1.0; uiTx = 0; uiTy = 0;
+        stage.style.transform = '';
+        btn.classList.add('hidden');
+      } else {
+        const vp = document.getElementById('appViewport').getBoundingClientRect();
+        uiTx = Math.min(0, Math.max(vp.width * (1 - uiScale), uiTx));
+        uiTy = Math.min(0, Math.max(vp.height * (1 - uiScale), uiTy));
+        stage.style.transform = `translate(${uiTx}px, ${uiTy}px) scale(${uiScale})`;
+        btn.textContent = `🔍 ${Math.round(uiScale * 100)}% · 1:1`;
+        btn.classList.remove('hidden');
+      }
+    }
+
+    window.resetUiMagnifier = function() {
+      uiScale = 1.0; uiTx = 0; uiTy = 0;
+      applyUiTransform();
+    };
+
+    // --- Solved Mobile Multi-Touch 2-Finger Pinch-Zoom + 2-Finger Pan + 1-Finger Orbit Engine ---
+    function bindMobileGestures() {
+      const vp = document.getElementById('appViewport');
+      let pinchActive = false;
+      let startDist = 0;
+      let startMid = { x: 0, y: 0 };
+      let pinchBaseCam = null;
+      let baseUiScale = 1.0, baseUiTx = 0, baseUiTy = 0;
+
+      // 1-finger tracking (only intercepts in central 3D viewport when dragged > 7px so Ribbon/UI taps stay 100% native!)
+      let oneFinger = null;
+      let rafQueued = false;
+      let pendingCam = null;
+
+      function scheduleCameraCommit(camObj) {
+        pendingCam = camObj;
+        if (rafQueued) return;
+        rafQueued = true;
+        requestAnimationFrame(async () => {
+          rafQueued = false;
+          if (pendingCam) {
+            const c = pendingCam;
+            pendingCam = null;
+            await commitCamera(c);
+          }
+        });
+      }
+
+      function panTargetByPixels(cam, dxPx, dyPx, distOverride) {
+        const vpH = Math.max(240, vp.clientHeight);
+        const dist = distOverride ?? cam.distance ?? 190;
+        // In SolidCraft orthographic (fov=0), distance scales world height directly (~0.85 * dist / vpH)
+        const mmPerPx = (cam.fov && cam.fov > 0.05)
+          ? (2 * dist * Math.tan(cam.fov * 0.5)) / vpH
+          : (dist * 0.85) / vpH;
+        const yaw = cam.yaw ?? -0.7854;
+        const pitch = cam.pitch ?? 0.6155;
+        const rx = Math.cos(yaw), ry = -Math.sin(yaw), rz = 0;
+        const ux = Math.sin(yaw) * Math.sin(pitch);
+        const uy = Math.cos(yaw) * Math.sin(pitch);
+        const uz = Math.cos(pitch);
+        const t0 = cam.target || [0, 0, 0];
+        return [
+          t0[0] - (dxPx * rx - dyPx * ux) * mmPerPx,
+          t0[1] - (dxPx * ry - dyPx * uy) * mmPerPx,
+          t0[2] - (dxPx * rz - dyPx * uz) * mmPerPx,
+        ];
+      }
+
+      function touchMetrics(touches) {
+        const a = touches[0], b = touches[1];
+        return {
+          dist: Math.max(8, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)),
+          mid: { x: (a.clientX + b.clientX) * 0.5, y: (a.clientY + b.clientY) * 0.5 },
+        };
+      }
+
+      vp.addEventListener('touchstart', (ev) => {
+        if (ev.touches.length >= 2) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          oneFinger = null;
+          const m = touchMetrics(ev.touches);
+          startDist = m.dist;
+          startMid = m.mid;
+          pinchActive = true;
+          pinchBaseCam = { ...liveCam, target: [...(liveCam.target || [0, 0, 0])] };
+          baseUiScale = uiScale; baseUiTx = uiTx; baseUiTy = uiTy;
+        } else if (ev.touches.length === 1 && (touchMode === 'orbit' || touchMode === 'pan')) {
+          const t = ev.touches[0];
+          const rect = vp.getBoundingClientRect();
+          const relY = t.clientY - rect.top;
+          // Leave top 84px (Ribbon/tabs) and bottom 82px (Timeline/nav) 100% native!
+          if (relY > 84 && relY < rect.height - 82) {
+            oneFinger = {
+              startX: t.clientX,
+              startY: t.clientY,
+              dragging: false,
+              baseCam: { ...liveCam, target: [...(liveCam.target || [0, 0, 0])] },
+            };
+          } else {
+            oneFinger = null;
+          }
+        }
+      }, { capture: true, passive: false });
+
+      vp.addEventListener('touchmove', (ev) => {
+        if (ev.touches.length >= 2) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          const m = touchMetrics(ev.touches);
+          const ratio = m.dist / Math.max(8, startDist);
+
+          if (touchMode === 'uizoom') {
+            const nextScale = Math.max(1.0, Math.min(3.5, baseUiScale * ratio));
+            const rect = vp.getBoundingClientRect();
+            const fx = startMid.x - rect.left, fy = startMid.y - rect.top;
+            uiScale = nextScale;
+            uiTx = (m.mid.x - rect.left) - ((fx - baseUiTx) / baseUiScale) * nextScale;
+            uiTy = (m.mid.y - rect.top) - ((fy - baseUiTy) / baseUiScale) * nextScale;
+            applyUiTransform();
+            return;
+          }
+
+          if (pinchBaseCam) {
+            const nextDist = Math.max(2.0, Math.min(80000, pinchBaseCam.distance / ratio));
+            const dxPx = m.mid.x - startMid.x;
+            const dyPx = m.mid.y - startMid.y;
+            const nextTarget = panTargetByPixels(pinchBaseCam, dxPx, dyPx, nextDist);
+            scheduleCameraCommit({ ...pinchBaseCam, distance: nextDist, target: nextTarget });
+          }
+          return;
+        }
+
+        if (oneFinger && ev.touches.length === 1 && !pinchActive) {
+          const t = ev.touches[0];
+          const dx = t.clientX - oneFinger.startX;
+          const dy = t.clientY - oneFinger.startY;
+          if (!oneFinger.dragging && Math.hypot(dx, dy) > 7) {
+            oneFinger.dragging = true;
+          }
+          if (oneFinger.dragging) {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            if (touchMode === 'orbit') {
+              const nextYaw = oneFinger.baseCam.yaw - dx * 0.0095;
+              const nextPitch = Math.max(-1.53, Math.min(1.53, oneFinger.baseCam.pitch + dy * 0.0095));
+              scheduleCameraCommit({ ...oneFinger.baseCam, yaw: nextYaw, pitch: nextPitch });
+            } else if (touchMode === 'pan') {
+              const nextTarget = panTargetByPixels(oneFinger.baseCam, dx, dy, oneFinger.baseCam.distance);
+              scheduleCameraCommit({ ...oneFinger.baseCam, target: nextTarget });
+            }
+          }
+        }
+      }, { capture: true, passive: false });
+
+      const endTouch = (ev) => {
+        if (pinchActive && ev.touches.length < 2) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          if (ev.touches.length === 0) {
+            pinchActive = false;
+            pinchBaseCam = null;
+          }
+        }
+        if (ev.touches.length === 0) {
+          oneFinger = null;
+        }
+      };
+      vp.addEventListener('touchend', endTouch, { capture: true, passive: false });
+      vp.addEventListener('touchcancel', endTouch, { capture: true, passive: false });
+    }
+
+    // --- Built-In Parametric Presets, Vibe Compiler & File Import/Export ---
+    const PRESETS = {
+      optics_housing: {
+        name: 'CloudOpticsHousing',
+        commands: [
+          { command: 'parameters.add', params: { name: 'L', expression: '96 mm' } },
+          { command: 'parameters.add', params: { name: 'W', expression: '64 mm' } },
+          { command: 'parameters.add', params: { name: 'H', expression: '28 mm' } },
+          { command: 'parameters.add', params: { name: 'wall', expression: '3 mm' } },
+          { command: 'parameters.add', params: { name: 'corner_r', expression: '6 mm' } },
+          { command: 'sketch.create', params: { plane: 'XY', name: 'OuterSketch' } },
+          { command: 'sketch.draw.dimensioned', params: { command: 'sketch.rectangle.center', params: { center: [0, 0], corner: [48, 32] }, dimensions: { width: 'L', height: 'W' } } },
+          { command: 'sketch.finish', params: {} },
+          { command: 'solid.extrude', params: { distance: 'H', name: 'OuterBox', body_name: 'Housing' } },
+          { command: 'solid.fillet', params: { edges: [[48, 32, 14], [-48, 32, 14], [48, -32, 14], [-48, -32, 14]], radius: 'corner_r', name: 'OuterCorners' } },
+          { command: 'solid.shell', params: { faces: [[0, 0, 28]], thickness: 'wall', name: 'HollowShell' } },
+          { command: 'solid.cylinder', params: { diameter: 6.0, height: 'H - wall - 4', base: ['L/2 - wall - 6', 'W/2 - wall - 6', 'wall'], operation: 'join', name: 'StandoffBoss' } },
+          { command: 'solid.cylinder', params: { diameter: 2.5, height: 'H - wall - 6', base: ['L/2 - wall - 6', 'W/2 - wall - 6', 'wall + 2'], operation: 'cut', name: 'StandoffPilot' } },
+          { command: 'solid.pattern.rectangular', params: { features: ['StandoffBoss', 'StandoffPilot'], dir1: [-1, 0, 0], count1: 2, spacing1: 'L - 2*wall - 12', dir2: [0, -1, 0], count2: 2, spacing2: 'W - 2*wall - 12', name: 'CornerStandoffs' } },
+          { command: 'sketch.create', params: { plane: 'XZ', offset: '-W/2', name: 'UsbPortSketch' } },
+          { command: 'sketch.draw.dimensioned', params: { command: 'sketch.slot.overall', params: { p0: [-4.5, -12], p1: [4.5, -12], width: 3.4 }, dimensions: { length: '9.2 mm', width: '3.4 mm' } } },
+          { command: 'sketch.finish', params: {} },
+          { command: 'solid.extrude', params: { distance: 'wall + 2', operation: 'cut', name: 'UsbCCutout' } }
+        ],
+      },
+      nema17_bracket: {
+        name: 'Nema17Bracket',
+        commands: [
+          { command: 'parameters.add', params: { name: 'W', expression: '50 mm' } },
+          { command: 'parameters.add', params: { name: 'H', expression: '50 mm' } },
+          { command: 'parameters.add', params: { name: 'BaseL', expression: '46 mm' } },
+          { command: 'parameters.add', params: { name: 'T', expression: '5 mm' } },
+          { command: 'parameters.add', params: { name: 'pilot_d', expression: '22.5 mm' } },
+          { command: 'solid.box', params: { corner: ['-W/2', 0, 0], length: 'W', width: 'BaseL', height: 'T', body_name: 'NemaBracket', name: 'BaseFlange' } },
+          { command: 'solid.box', params: { corner: ['-W/2', 0, 0], length: 'W', width: 'T', height: 'H', operation: 'join', name: 'MotorFace' } },
+          { command: 'solid.cylinder', params: { diameter: 'pilot_d', height: 'T + 2', base: [0, -1, 'H/2 + 2'], axis: [0, 1, 0], operation: 'cut', name: 'PilotBore' } },
+          { command: 'solid.cylinder', params: { diameter: 3.4, height: 'T + 2', base: [15.5, -1, 'H/2 + 2 + 15.5'], axis: [0, 1, 0], operation: 'cut', name: 'M3Hole1' } },
+          { command: 'solid.cylinder', params: { diameter: 3.4, height: 'T + 2', base: [-15.5, -1, 'H/2 + 2 + 15.5'], axis: [0, 1, 0], operation: 'cut', name: 'M3Hole2' } },
+          { command: 'solid.cylinder', params: { diameter: 3.4, height: 'T + 2', base: [15.5, -1, 'H/2 + 2 - 15.5'], axis: [0, 1, 0], operation: 'cut', name: 'M3Hole3' } },
+          { command: 'solid.cylinder', params: { diameter: 3.4, height: 'T + 2', base: [-15.5, -1, 'H/2 + 2 - 15.5'], axis: [0, 1, 0], operation: 'cut', name: 'M3Hole4' } }
+        ],
+      },
+    };
+
+    async function runBatchCommands(commands, { reset = false, name = '' } = {}) {
+      if (!scApi) return;
+      if (name) activeDesignName = name;
+      if (reset) {
+        const emptyDoc = JSON.stringify({ format: 'solidcraft/77', name: activeDesignName, units: 'mm', params: [], features: [] });
+        await scApi.request('document.import', { text: emptyDoc, name: activeDesignName });
+      }
+      try {
+        await scApi.request('engine.batch', { commands });
+      } catch (_) {
+        for (const c of commands) await scApi.execute(c.command, c.params || {});
+      }
+      await window.fitAndSyncCamera();
+      await saveAutosave();
+    }
+
+    window.loadPreset = async function(key) {
+      const p = PRESETS[key];
+      if (!p) return;
+      document.getElementById('vibeStatus').textContent = `Building ${p.name}…`;
+      await runBatchCommands(p.commands, { reset: true, name: p.name });
+      document.getElementById('vibeStatus').textContent = `✓ Built ${p.name} (manifold B-Rep ready).`;
+    };
+
+    window.applyVibeText = async function(raw) {
+      const text = String(raw || '').trim();
+      if (!text || !scApi) return;
+      const stEl = document.getElementById('vibeStatus');
+      try {
+        const pm = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(text);
+        if (pm) {
+          await runBatchCommands([{ command: 'parameters.change', params: { name: pm[1], expression: pm[2].trim() } }]);
+          stEl.textContent = `✓ Updated ${pm[1]} = ${pm[2].trim()}`;
+          return;
+        }
+        if (text.startsWith('{') || text.startsWith('[')) {
+          const parsed = JSON.parse(text);
+          const cmds = Array.isArray(parsed) ? parsed : [parsed];
+          await runBatchCommands(cmds);
+          stEl.textContent = `✓ Executed ${cmds.length} command(s).`;
+          return;
+        }
+        const dm = /([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)(?:\s*[x×]\s*([0-9]+(?:\.[0-9]+)?))?/i.exec(text);
+        if (/^(?:create|make|build|new)\b/i.test(text) && dm) {
+          const L = parseFloat(dm[1]), W = parseFloat(dm[2]), H = dm[3] ? parseFloat(dm[3]) : 28;
+          const wm = /([0-9]+(?:\.[0-9]+)?)\s*mm\s+wall/i.exec(text);
+          const wall = wm ? parseFloat(wm[1]) : 3;
+          const cmds = [
+            { command: 'parameters.add', params: { name: 'L', expression: `${L} mm` } },
+            { command: 'parameters.add', params: { name: 'W', expression: `${W} mm` } },
+            { command: 'parameters.add', params: { name: 'H', expression: `${H} mm` } },
+            { command: 'parameters.add', params: { name: 'wall', expression: `${wall} mm` } },
+            { command: 'solid.box', params: { corner: ['-L/2', '-W/2', 0], length: 'L', width: 'W', height: 'H', body_name: 'VibeBody', name: 'BaseBox' } },
+          ];
+          if (/enclosure|housing|shell|hollow/i.test(text)) {
+            cmds.push({ command: 'solid.shell', params: { faces: [[0, 0, H]], thickness: 'wall', name: 'Shell' } });
+          }
+          await runBatchCommands(cmds, { reset: true, name: 'VibeCustomPart' });
+          stEl.textContent = `✓ Created ${L}×${W}×${H} mm parametric part.`;
+          return;
+        }
+        const info = await scApi.inspect({ measure: true });
+        const bb = (info?.measure?.bodies?.[0]?.bbox) || { min: [-40, -30, 0], max: [40, 30, 28] };
+        const maxZ = bb.max[2] || 28, minZ = bb.min[2] || 0;
+        const tag = Date.now().toString(36).slice(-4);
+        const cmds = [];
+        if (/boss/i.test(text)) {
+          const bm = /([0-9]+(?:\.[0-9]+)?)\s*mm\s+(?:center\s+)?boss/i.exec(text);
+          const hm = /([0-9]+(?:\.[0-9]+)?)\s*mm\s+(?:tall|high)/i.exec(text);
+          const d = bm ? parseFloat(bm[1]) : 20, h = hm ? parseFloat(hm[1]) : 10;
+          cmds.push({ command: 'solid.cylinder', params: { diameter: d, height: h, base: [0, 0, maxZ], operation: 'join', name: `Boss_${tag}` } });
+          const brm = /([0-9]+(?:\.[0-9]+)?)\s*mm\s+(?:through[- ]?)?(?:bore|hole)/i.exec(text);
+          if (brm) {
+            cmds.push({ command: 'solid.cylinder', params: { diameter: parseFloat(brm[1]), height: maxZ + h + 4, base: [0, 0, minZ - 1], operation: 'cut', name: `Bore_${tag}` } });
+          }
+        } else if (/hole|bore/i.test(text)) {
+          const hm = /([0-9]+(?:\.[0-9]+)?)\s*mm/i.exec(text);
+          const d = hm ? parseFloat(hm[1]) : 10;
+          cmds.push({ command: 'solid.cylinder', params: { diameter: d, height: (maxZ - minZ) + 4, base: [0, 0, minZ - 1], operation: 'cut', name: `Hole_${tag}` } });
+        }
+        if (cmds.length) {
+          await runBatchCommands(cmds);
+          stEl.textContent = `✓ Applied ${cmds.length} B-Rep feature(s).`;
+        } else {
+          stEl.textContent = 'Tip: Try "L=120 mm", "Add 18mm boss 10mm tall with 8mm bore", or use SolidCraft Ribbon.';
+        }
+      } catch (err) {
+        stEl.textContent = `Error: ${err.message || err}`;
+      }
+    };
+
+    window.submitVibeInput = function() {
+      const inp = document.getElementById('vibeInput');
+      if (!inp.value.trim()) return;
+      applyVibeText(inp.value);
+      inp.value = '';
+    };
+
+    window.triggerOpenFile = function() {
+      document.getElementById('scFilePicker').click();
+    };
+
+    window.handleFileSelected = async function(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file || !scApi) return;
+      const stEl = document.getElementById('vibeStatus');
+      try {
+        if (file.name.match(/\.(sc|json|solidcraft)$/i)) {
+          const txt = await file.text();
+          activeDesignName = file.name.replace(/\.(sc|json|solidcraft)$/i, '');
+          await scApi.request('document.import', { text: txt, name: activeDesignName });
+          await window.fitAndSyncCamera();
+          await saveAutosave();
+          stEl.textContent = `✓ Loaded ${file.name}`;
+        } else {
+          const dt = new DataTransfer();
+          dt.items.add(file);
+          const c = document.getElementById('solidcraft_canvas');
+          c.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
+          c.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+          c.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+          setTimeout(() => window.fitAndSyncCamera(), 600);
+          stEl.textContent = `✓ Imported ${file.name} into SolidCraft.`;
+        }
+      } catch (err) {
+        stEl.textContent = `Import error: ${err.message || err}`;
+      }
+      ev.target.value = '';
+    };
+
+    window.downloadScFile = async function() {
+      if (!scApi) return;
+      const exported = await scApi.request('document.export');
+      if (!exported || !exported.text) return;
+      const blob = new Blob([exported.text], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${activeDesignName}.sc`;
+      a.click();
+    };
+
+    async function saveAutosave() {
+      if (!scApi) return;
+      try {
+        const exported = await scApi.request('document.export');
+        if (exported && exported.text) {
+          localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ name: activeDesignName, text: exported.text, ts: Date.now() }));
+        }
+      } catch (_) {}
+    }
+
+    async function boot() {
+      bindMobileGestures();
+      try {
+        const wasmBytes = await loadWasmBytesWithCache();
+        setProgress(95, 'Starting SolidCraft WebGPU / WebGL2 UI…');
+        const mod = await import(JS_FILENAME);
+        const wasm = await mod.default({ module_or_path: wasmBytes });
+        window.wasmBindings = mod;
+        dispatchEvent(new CustomEvent('TrunkApplicationStarted', { detail: { wasm } }));
+
+        for (let i = 0; i < 200; i++) {
+          if (window.solidcraft) { scApi = window.solidcraft; break; }
+          await new Promise(r => setTimeout(r, 80));
+        }
+
+        if (scApi) {
+          if (window.innerWidth < 900) {
+            try { await scApi.execute('view.layout', { mode: 'compact' }); } catch (_) {}
+            try { await scApi.execute('view.ribbon_tabs_only', { on: true }); } catch (_) {}
+            try { await scApi.execute('view.browser', { visible: false }); } catch (_) {}
+          }
+          const savedRaw = localStorage.getItem(AUTOSAVE_KEY);
+          let restored = false;
+          if (savedRaw) {
+            try {
+              const saved = JSON.parse(savedRaw);
+              if (saved && saved.text) {
+                activeDesignName = saved.name || 'SavedPart';
+                await scApi.request('document.import', { text: saved.text, name: activeDesignName });
+                restored = true;
+              }
+            } catch (_) {}
+          }
+          if (!restored) {
+            await runBatchCommands(PRESETS.optics_housing.commands, { reset: true, name: PRESETS.optics_housing.name });
+          }
+          const isoRes = await scApi.execute('view.isometric', {});
+          if (isoRes && isoRes.camera) liveCam = { ...liveCam, ...isoRes.camera };
+          await window.fitAndSyncCamera();
+          await window.setTouchMode('orbit');
+          setInterval(saveAutosave, 6000);
+        }
+
+        setProgress(100, 'Ready!');
+        document.getElementById('bootOverlay').classList.add('done');
+        updateStatusPill();
+      } catch (err) {
+        setProgress(100, `Boot error: ${err.message || err}`);
+        console.error(err);
+      }
+    }
+
+    boot();
+  </script>
+</body>
+</html>
