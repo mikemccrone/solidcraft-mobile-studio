@@ -770,16 +770,21 @@
       activeDriveFile = fileName;
       updateActiveFileBadge();
 
+      const withTimeout = (p, ms = 3500) => Promise.race([
+        p,
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)),
+      ]);
+
       let opened = false;
       try {
         const wrote = await writeOpfsFileBytes(fileName, uint8Bytes);
         if (wrote) {
-          await scApi.execute('doc.open', { path: `/opfs/${fileName}` });
+          await withTimeout(scApi.execute('doc.open', { path: `/opfs/${fileName}` }), 3500);
           opened = true;
         }
       } catch (_) {}
 
-      await refreshAssemblyModel();
+      await withTimeout(refreshAssemblyModel(), 3000).catch(() => {});
 
       if (!opened || assemblyState.bodies.length === 0) {
         await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
@@ -2348,7 +2353,21 @@
       }
 
       try {
-        const wasmResp = await loadWasmResponseWithCache();
+        // Pre-stage m_dev.sc + catalog into OPFS BEFORE WASM starts so SolidCraft's startup OPFS scan indexes m_dev.sc!
+        const preStagePromise = (async () => {
+          if (!vaultKeyB64) return;
+          try {
+            const catBytes = await decryptVaultUrl('./drive_vault/catalog.enc');
+            driveCatalog = JSON.parse(new TextDecoder().decode(catBytes)).files || [];
+            const defEntry = driveCatalog.find(f => f.is_default) || driveCatalog[0];
+            if (defEntry && !(await readOpfsFileBytes(defEntry.name))) {
+              const scBytes = await decryptVaultUrl(`./${defEntry.enc_file}`);
+              await writeOpfsFileBytes(defEntry.name, scBytes);
+            }
+          } catch (_) {}
+        })();
+
+        const [wasmResp] = await Promise.all([loadWasmResponseWithCache(), preStagePromise]);
         setProgress(94, 'Initializing SolidCraft Viewport…');
         const mod = await import(JS_FILENAME);
         const wasm = await mod.default({ module_or_path: wasmResp });
@@ -2361,12 +2380,14 @@
           await new Promise(r => setTimeout(r, 80));
         }
 
+        document.getElementById('bootOverlay').classList.add('done');
+        updateStatusPill();
+
         if (scApi) {
           if (window.innerWidth < 900) {
             try { await scApi.execute('view.layout', { mode: 'compact' }); } catch (_) {}
             try { await scApi.execute('view.ribbon_tabs_only', { on: true }); } catch (_) {}
           }
-          // Hide SolidCraft's tiny desktop tree by default because our mobile-friendly 🧩 Assembly tab handles parts cleanly!
           try { await scApi.execute('view.browser', { visible: false }); } catch (_) {}
 
           await hydrateCatalogAndOpenDefault(false);
@@ -2374,12 +2395,10 @@
           pullCloudState(false);
           startSyncHeartbeat();
         }
-
         setProgress(100, 'Ready!');
-        document.getElementById('bootOverlay').classList.add('done');
-        updateStatusPill();
       } catch (err) {
         setProgress(100, `Boot error: ${err.message || err}`);
+        document.getElementById('bootOverlay').classList.add('done');
         console.error(err);
       }
     }
