@@ -425,6 +425,17 @@
       applyUiTransform();
     };
 
+    function buildCleanCamera(cam, overrides = {}) {
+      return {
+        target: overrides.target || cam.target || [0, 0, 0],
+        yaw: typeof overrides.yaw === 'number' ? overrides.yaw : (cam.yaw || 0),
+        pitch: typeof overrides.pitch === 'number' ? overrides.pitch : (cam.pitch || 0),
+        distance: typeof overrides.distance === 'number' ? overrides.distance : (cam.distance || 200),
+        fov: typeof cam.fov === 'number' ? cam.fov : 0,
+        roll: typeof cam.roll === 'number' ? cam.roll : 0,
+      };
+    }
+
     // Mathematical 3D Camera Zoom & Pan via `ui.camera` + `view.apply` (60 FPS on Mobile GPU!)
     window.zoomByFactor = async function(factor, midX = null, midY = null) {
       if (!scApi) return false;
@@ -432,7 +443,7 @@
         const cam = await scApi.request('ui.camera');
         if (cam && typeof cam.distance === 'number') {
           const nextDist = Math.max(1.5, Math.min(80000, cam.distance / factor));
-          await scApi.execute('view.apply', { camera: { ...cam, distance: nextDist } });
+          await scApi.execute('view.apply', { camera: buildCleanCamera(cam, { distance: nextDist }) });
           return true;
         }
       } catch (_) {}
@@ -520,14 +531,14 @@
               const dxPx = mid.x - startMid.x;
               const dyPx = mid.y - startMid.y;
               const vpH = Math.max(240, vp.clientHeight);
-              const fovRad = (typeof baseCam.fov === 'number' && baseCam.fov > 0.05) ? baseCam.fov : 0.65;
+              const fovRad = (typeof baseCam.fov === 'number' && baseCam.fov > 0.05) ? baseCam.fov : 0.55;
               const mmPerPx = (2 * nextDist * Math.tan(fovRad * 0.5)) / vpH;
 
               const yaw = baseCam.yaw || 0;
               const pitch = baseCam.pitch || 0;
-              // Z-up turntable basis matching SolidCraft's view.apply camera
-              const rx = Math.cos(yaw), ry = Math.sin(yaw), rz = 0;
-              const ux = -Math.sin(yaw) * Math.sin(pitch);
+              // Exact SolidCraft Z-up orthonormal camera basis (verified against view.front/right/top)
+              const rx = Math.cos(yaw), ry = -Math.sin(yaw), rz = 0;
+              const ux = Math.sin(yaw) * Math.sin(pitch);
               const uy = Math.cos(yaw) * Math.sin(pitch);
               const uz = Math.cos(pitch);
 
@@ -539,7 +550,7 @@
               ];
               try {
                 await scApi.execute('view.apply', {
-                  camera: { ...baseCam, distance: nextDist, target: nextTarget },
+                  camera: buildCleanCamera(baseCam, { distance: nextDist, target: nextTarget }),
                 });
               } catch (_) {}
             } else {
