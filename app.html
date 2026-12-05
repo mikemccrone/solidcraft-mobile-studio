@@ -728,6 +728,8 @@
 
     // --- OPFS Root Binary .SC Storage (`navigator.storage.getDirectory()` -> `<name>.sc` -> `/opfs/<name>.sc`) ---
     let queuedPickerFileHandle = null;
+    let queuedPickerFileObj = null;
+    let pickerConsumed = false;
 
     async function getOpfsScDir() {
       if (!navigator.storage || !navigator.storage.getDirectory) return null;
@@ -771,32 +773,95 @@
       const file = new File([uint8Bytes], fileName, { type: 'application/octet-stream' });
       const dt = new DataTransfer();
       dt.items.add(file);
-      c.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
-      c.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
-      c.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      const rect = c.getBoundingClientRect();
+      const cx = Math.round(rect.left + rect.width * 0.5);
+      const cy = Math.round(rect.top + rect.height * 0.5);
+      const opts = { dataTransfer: dt, clientX: cx, clientY: cy, bubbles: true, cancelable: true };
+      c.dispatchEvent(new DragEvent('dragenter', opts));
+      c.dispatchEvent(new DragEvent('dragover', opts));
+      c.dispatchEvent(new DragEvent('drop', opts));
+      c.dispatchEvent(new PointerEvent('pointermove', { clientX: cx, clientY: cy, bubbles: true }));
     }
 
     const virtualDriveBlobs = new Map();
 
     async function openBinaryScBytes(fileName, uint8Bytes, { restoreCam = null } = {}) {
-      if (!scApi) return false;
+      if (!scApi || !uint8Bytes) return false;
       activeDriveFile = fileName;
       updateActiveFileBadge();
-      if (uint8Bytes) {
-        virtualDriveBlobs.set(fileName, uint8Bytes);
-        writeOpfsFileBytes(fileName, uint8Bytes).catch(() => {});
-      }
+      virtualDriveBlobs.set(fileName, uint8Bytes);
+      const fh = await writeOpfsFileBytes(fileName, uint8Bytes).catch(() => null);
+      const fileObj = new File([uint8Bytes], fileName, { type: 'application/octet-stream' });
 
-      const withTimeout = (p, ms = 3000) => Promise.race([
+      const withTimeout = (p, ms = 2500) => Promise.race([
         p,
         new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)),
       ]);
 
-      for (let i = 0; i < 20; i++) {
-        await withTimeout(refreshAssemblyModel(), 2500).catch(() => {});
-        if (assemblyState.bodies.length > 0) break;
-        await new Promise(r => setTimeout(r, 200));
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+      pickerConsumed = false;
+      queuedPickerFileHandle = fh;
+      queuedPickerFileObj = fileObj;
+
+      const c = document.getElementById('solidcraft_canvas');
+      if (c) {
+        c.focus();
+        const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+        const keyInit = {
+          key: 'o',
+          code: 'KeyO',
+          keyCode: 79,
+          which: 79,
+          ctrlKey: !isMac,
+          metaKey: isMac,
+          bubbles: true,
+          cancelable: true,
+        };
+        c.dispatchEvent(new KeyboardEvent('keydown', keyInit));
+        c.dispatchEvent(new KeyboardEvent('keyup', keyInit));
+        const rect = c.getBoundingClientRect();
+        c.dispatchEvent(new PointerEvent('pointermove', {
+          clientX: Math.round(rect.left + rect.width * 0.5),
+          clientY: Math.round(rect.top + rect.height * 0.5),
+          bubbles: true,
+        }));
       }
+
+      const targetDocStem = fileName.replace(/\.sc$/i, '').toLowerCase();
+      let droppedFallback = false;
+
+      try {
+        for (let i = 0; i < 28; i++) {
+          await new Promise(r => setTimeout(r, 180));
+          if (i === 2 && !pickerConsumed && !droppedFallback) {
+            droppedFallback = true;
+            queuedPickerFileHandle = null;
+            queuedPickerFileObj = null;
+            await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
+          }
+          const docCheck = await withTimeout(scApi.execute('document.inspect', { timeline: 'summary' }), 2000).catch(() => null);
+          const curDocName = String(docCheck?.name || '').toLowerCase();
+          const curBodies = Array.isArray(docCheck?.bodies) ? docCheck.bodies.length : 0;
+          if (curBodies > 0 && (curDocName === targetDocStem || (!droppedFallback && pickerConsumed) || curDocName !== 'untitled')) {
+            await withTimeout(refreshAssemblyModel(true), 2500).catch(() => {});
+            if (assemblyState.bodies.length > 0 && (!curDocName || curDocName === targetDocStem || assemblyState.bodies.length === curBodies)) {
+              break;
+            }
+          }
+          if (i === 10 && !droppedFallback) {
+            droppedFallback = true;
+            queuedPickerFileHandle = null;
+            queuedPickerFileObj = null;
+            await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
+          }
+        }
+      } finally {
+        queuedPickerFileHandle = null;
+        queuedPickerFileObj = null;
+      }
+
+      await withTimeout(refreshAssemblyModel(true), 2500).catch(() => {});
 
       if (restoreCam && Array.isArray(restoreCam.target)) {
         await commitCamera(restoreCam);
@@ -805,7 +870,7 @@
         if (isoRes && isoRes.camera) liveCam = { ...liveCam, ...isoRes.camera };
         await window.fitAndSyncCamera();
       }
-      checkpointWorkspaceState();
+      checkpointWorkspaceState(false);
       return assemblyState.bodies.length > 0;
     }
 
@@ -829,17 +894,16 @@
         }
         if (!bytes) throw new Error(`Could not fetch ${entry.name}`);
 
-        await writeOpfsFileBytes(entry.name, bytes);
-        activeDriveFile = entry.name;
         assemblyState.isolated = [];
         assemblyState.hidden = [];
         assemblyState.ghosted = {};
         liveCam = { target: [0, 0, 0], yaw: -0.7854, pitch: 0.6155, distance: 260, fov: 0, roll: 0 };
-        checkpointWorkspaceState(false);
-        // Reload cleanly from warm CacheStorage (<2s) via ?design=virtual_drive/<entry.name>!
-        const saved = loadLocalWorkspaceState();
-        if (saved) { delete saved.liveCam; localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(saved)); }
-        location.replace(location.pathname);
+        const ok = await openBinaryScBytes(entry.name, bytes, { restoreCam: null });
+        if (ok) {
+          appendAssistantMsg('assistant', `✓ Opened **${entry.name}** (\`${assemblyState.bodies.length} bodies\`) from Google Drive.`, 'studio');
+        } else {
+          appendAssistantMsg('assistant', `Loaded **${entry.name}** into workspace storage.`, 'studio');
+        }
       } catch (err) {
         appendAssistantMsg('assistant', `Could not open **${fileName}**: ${err.message || err}`, 'studio');
       }
@@ -853,7 +917,8 @@
         // Check if m_dev.sc was already persisted in OPFS earlier
         const cachedOpfs = await readOpfsFileBytes(targetName);
         if (cachedOpfs) {
-          await openBinaryScBytes(targetName, cachedOpfs, { restoreCam: saved?.liveCam || null });
+          const useCam = (saved && saved.bodyCount > 0) ? saved.liveCam : null;
+          await openBinaryScBytes(targetName, cachedOpfs, { restoreCam: useCam });
           return;
         }
         document.getElementById('vaultUnlockBanner').classList.remove('hidden');
@@ -897,7 +962,7 @@
           setProgress(97, `Opening ${entry.name} from Google Drive…`);
           bytes = await decryptVaultUrl(`./${entry.enc_file}`);
         }
-        const sameFileAsSaved = saved && saved.activeDriveFile === entry.name;
+        const sameFileAsSaved = saved && saved.activeDriveFile === entry.name && (saved.bodyCount || 0) > 0;
         await openBinaryScBytes(entry.name, bytes, { restoreCam: sameFileAsSaved ? saved.liveCam : null });
 
         // Restore saved visibility / ghost state if resuming same file
@@ -1635,6 +1700,22 @@
     const origInputClick = HTMLInputElement.prototype.click;
     HTMLInputElement.prototype.click = function(...args) {
       if (this && this.type === 'file' && this.id !== 'scFilePicker') {
+        if (queuedPickerFileObj) {
+          const f = queuedPickerFileObj;
+          queuedPickerFileObj = null;
+          queuedPickerFileHandle = null;
+          pickerConsumed = true;
+          const dt = new DataTransfer();
+          dt.items.add(f);
+          try {
+            Object.defineProperty(this, 'files', { value: dt.files, configurable: true });
+          } catch (_) {
+            try { this.files = dt.files; } catch (_) {}
+          }
+          this.dispatchEvent(new Event('input', { bubbles: true }));
+          this.dispatchEvent(new Event('change', { bubbles: true }));
+          return;
+        }
         openDriveModal('drive');
         return;
       }
@@ -1644,6 +1725,8 @@
       if (queuedPickerFileHandle) {
         const h = queuedPickerFileHandle;
         queuedPickerFileHandle = null;
+        queuedPickerFileObj = null;
+        pickerConsumed = true;
         return [h];
       }
       openDriveModal('drive');
@@ -1651,7 +1734,8 @@
     };
 
     window.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+      if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'o') {
+        if (queuedPickerFileHandle || queuedPickerFileObj) return;
         e.preventDefault();
         e.stopPropagation();
         openDriveModal('drive');
@@ -2132,6 +2216,7 @@
         updated_at: new Date().toISOString(),
         updated_by: DEVICE_NAME,
         activeDriveFile,
+        bodyCount: assemblyState.bodies.length,
         liveCam,
         isolated: assemblyState.isolated,
         hidden: assemblyState.hidden,
@@ -2396,9 +2481,6 @@
           }
           if (scBytes) {
             virtualDriveBlobs.set(bootTargetName, scBytes);
-            try {
-              history.replaceState(null, '', `${location.pathname}?design=virtual_drive/${encodeURIComponent(bootTargetName)}`);
-            } catch (_) {}
           }
         })();
 
