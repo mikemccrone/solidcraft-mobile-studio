@@ -565,7 +565,7 @@
     // 2. Android / Mobile Background Stability: Use WebGL2 backend (~60% lower RAM than Dawn WebGPU & resilient to Android surface pause/resume)
     const IS_MOBILE_OS = /\bAndroid|iPhone|iPad|iPod\b/i.test(navigator.userAgent || '');
     try {
-      if (IS_MOBILE_OS && localStorage.getItem('solidcraft.webgl') === null) {
+      if (localStorage.getItem('solidcraft.webgl') === null) {
         localStorage.setItem('solidcraft.webgl', '1');
       }
       const prefs = JSON.parse(localStorage.getItem('solidcraft.prefs') || '{}');
