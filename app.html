@@ -801,32 +801,31 @@
         }
       }
 
-      // Primary web-native binary .sc loader: ?design= / open_link, with native FileSystemFileHandle fallback!
+      // 1. Open directly from OPFS (/opfs/<fileName>) via SolidCraft's native doc.open command
+      let fh = null;
+      if (uint8Bytes) {
+        fh = await writeOpfsFileBytes(fileName, uint8Bytes).catch(() => null);
+      }
       if (assemblyState.bodies.length === 0) {
         try {
-          await withTimeout(
-            scApi.request('open_link', { design: `virtual_drive/${encodeURIComponent(fileName)}` }),
-            5000
-          );
+          await withTimeout(scApi.execute('doc.open', { path: `/opfs/${fileName}` }), 5000);
         } catch (_) {}
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < 12; i++) {
           await withTimeout(refreshAssemblyModel(), 2000).catch(() => {});
           if (assemblyState.bodies.length > 0) break;
           await new Promise(r => setTimeout(r, 180));
         }
       }
 
-      if (assemblyState.bodies.length === 0 && uint8Bytes) {
+      // 2. Fallback: call doc.open {} (Ctrl+O) which invokes window.showOpenFilePicker() -> returns [fh]!
+      if (assemblyState.bodies.length === 0 && fh) {
         try {
-          const fh = await writeOpfsFileBytes(fileName, uint8Bytes);
-          if (fh) {
-            queuedPickerFileHandle = fh;
-            await withTimeout(scApi.execute('file.open', {}), 4000).catch(() => {});
-            for (let i = 0; i < 12; i++) {
-              await new Promise(r => setTimeout(r, 200));
-              await withTimeout(refreshAssemblyModel(), 2000).catch(() => {});
-              if (assemblyState.bodies.length > 0) break;
-            }
+          queuedPickerFileHandle = fh;
+          await withTimeout(scApi.execute('doc.open', {}), 5000).catch(() => {});
+          for (let i = 0; i < 14; i++) {
+            await new Promise(r => setTimeout(r, 220));
+            await withTimeout(refreshAssemblyModel(), 2000).catch(() => {});
+            if (assemblyState.bodies.length > 0) break;
           }
         } catch (_) {
           queuedPickerFileHandle = null;
@@ -2414,42 +2413,19 @@
       }
 
       try {
-        let bootTargetName = savedLocal?.activeDriveFile || DEFAULT_DRIVE_FILE;
-        let stagedViaDesignParam = false;
-
-        // Stage m_dev.sc into virtualDriveBlobs + ?design=virtual_drive/m_dev.sc BEFORE WASM starts!
         const preStagePromise = (async () => {
-          if (!vaultKeyB64) {
-            const cached = await readOpfsFileBytes(bootTargetName);
-            if (cached) {
-              virtualDriveBlobs.set(bootTargetName, cached);
-              try {
-                history.replaceState(null, '', `${location.pathname}?design=virtual_drive/${encodeURIComponent(bootTargetName)}`);
-                stagedViaDesignParam = true;
-              } catch (_) {}
-            }
-            return;
-          }
+          if (!vaultKeyB64) return;
           try {
             const catBytes = await decryptVaultUrl('./drive_vault/catalog.enc');
             driveCatalog = JSON.parse(new TextDecoder().decode(catBytes)).files || [];
+            const bootTargetName = savedLocal?.activeDriveFile || DEFAULT_DRIVE_FILE;
             const defEntry = driveCatalog.find(f => f.name === bootTargetName) || driveCatalog.find(f => f.is_default) || driveCatalog[0];
-            if (defEntry) {
-              bootTargetName = defEntry.name;
-              let scBytes = await readOpfsFileBytes(defEntry.name);
-              if (!scBytes) {
-                scBytes = await decryptVaultUrl(`./${defEntry.enc_file}`);
-                writeOpfsFileBytes(defEntry.name, scBytes).catch(() => {});
-              }
+            if (defEntry && !(await readOpfsFileBytes(defEntry.name))) {
+              const scBytes = await decryptVaultUrl(`./${defEntry.enc_file}`);
               virtualDriveBlobs.set(defEntry.name, scBytes);
-              try {
-                history.replaceState(null, '', `${location.pathname}?design=virtual_drive/${encodeURIComponent(defEntry.name)}`);
-                stagedViaDesignParam = true;
-              } catch (_) {}
+              await writeOpfsFileBytes(defEntry.name, scBytes);
             }
-          } catch (e) {
-            console.warn('Pre-stage warning:', e);
-          }
+          } catch (_) {}
         })();
 
         let [wasmPayload] = await Promise.all([loadWasmResponseWithCache(), preStagePromise]);
@@ -2468,7 +2444,7 @@
 
         const safetyDismiss = setTimeout(() => {
           document.getElementById('bootOverlay').classList.add('done');
-        }, 8000);
+        }, 12000);
 
         if (scApi) {
           if (window.innerWidth < 900) {
@@ -2477,24 +2453,7 @@
           }
           try { await scApi.execute('view.browser', { visible: false }); } catch (_) {}
 
-          if (stagedViaDesignParam) {
-            // Clean URL back after SolidCraft reads ?design= on startup
-            const bytes = virtualDriveBlobs.get(bootTargetName);
-            await openBinaryScBytes(bootTargetName, bytes, {
-              restoreCam: (savedLocal && savedLocal.activeDriveFile === bootTargetName) ? savedLocal.liveCam : null,
-              alreadyViaUrl: true,
-            });
-            try { history.replaceState(null, '', location.pathname); } catch (_) {}
-            if (!assistantMessages.length && vaultKeyB64) {
-              try {
-                const seedBytes = await decryptVaultUrl('./drive_vault/assistant_seed.enc');
-                const seedJson = JSON.parse(new TextDecoder().decode(seedBytes));
-                if (Array.isArray(seedJson.messages)) { assistantMessages = seedJson.messages; renderAssistantLog(); }
-              } catch (_) {}
-            }
-          } else {
-            await hydrateCatalogAndOpenDefault(false);
-          }
+          await hydrateCatalogAndOpenDefault(false);
           await window.setTouchMode('orbit');
           pullCloudState(false);
           startSyncHeartbeat();
