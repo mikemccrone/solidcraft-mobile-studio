@@ -750,6 +750,13 @@
         const w = await fh.createWritable();
         await w.write(uint8Bytes);
         await w.close();
+        try {
+          const sub = await dir.getDirectoryHandle('sc_browser_files', { create: true });
+          const fh2 = await sub.getFileHandle(fileName, { create: true });
+          const w2 = await fh2.createWritable();
+          await w2.write(uint8Bytes);
+          await w2.close();
+        } catch (_) {}
         return fh;
       }
       return null;
@@ -2333,18 +2340,19 @@
         return out;
       }));
 
-      setProgress(88, 'Streaming Rust B-Rep Kernel…');
+      setProgress(88, 'Decompressing Rust B-Rep Kernel…');
       const gzBlob = new Blob(chunks, { type: 'application/gzip' });
       const decompressedStream = gzBlob.stream().pipeThrough(new DecompressionStream('gzip'));
+      const wasmBuf = await new Response(decompressedStream).arrayBuffer();
 
-      if ('caches' in window && decompressedStream.tee) {
-        const [forCache, forInit] = decompressedStream.tee();
-        caches.open(WASM_CACHE_NAME).then(c =>
-          c.put(fullWasmUrl, new Response(forCache, { headers: { 'Content-Type': 'application/wasm' } }))
-        ).catch(() => {});
-        return new Response(forInit, { headers: { 'Content-Type': 'application/wasm' } });
-      }
-      return new Response(decompressedStream, { headers: { 'Content-Type': 'application/wasm' } });
+      try {
+        if ('caches' in window) {
+          caches.open(WASM_CACHE_NAME).then(c =>
+            c.put(fullWasmUrl, new Response(wasmBuf, { headers: { 'Content-Type': 'application/wasm' } }))
+          ).catch(() => {});
+        }
+      } catch (_) {}
+      return wasmBuf;
     }
 
     async function boot() {
@@ -2373,10 +2381,11 @@
           } catch (_) {}
         })();
 
-        const [wasmResp] = await Promise.all([loadWasmResponseWithCache(), preStagePromise]);
+        let [wasmPayload] = await Promise.all([loadWasmResponseWithCache(), preStagePromise]);
         setProgress(94, 'Initializing SolidCraft Viewport…');
         const mod = await import(JS_FILENAME);
-        const wasm = await mod.default({ module_or_path: wasmResp });
+        const wasm = await mod.default({ module_or_path: wasmPayload });
+        wasmPayload = null;
 
         window.wasmBindings = mod;
         dispatchEvent(new CustomEvent('TrunkApplicationStarted', { detail: { wasm } }));
