@@ -1,6 +1,6 @@
 // SolidCraft Mobile Studio v2.0 Persistent PWA Service Worker
 // Never calls client.navigate() or unregister() so backgrounded Android WebAPKs resume instantly without reloading.
-const STATIC_CACHE = 'solidcraft-studio-static-v203';
+const STATIC_CACHE = 'solidcraft-studio-static-v204';
 const WASM_CACHE = 'solidcraft-mobile-wasm-v2';
 
 self.addEventListener('install', () => {
@@ -71,7 +71,7 @@ self.addEventListener('fetch', (event) => {
         return fresh;
       }
     } catch (_) {}
-    const cached = await cache.match(req) || await cache.match('./index.html');
+    const cached = await cache.match(req) || (req.mode === 'navigate' ? await cache.match('./index.html') : null);
     if (cached) return cached;
     return fetch(req);
   })());

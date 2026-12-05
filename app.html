@@ -801,18 +801,35 @@
         }
       }
 
-      // Primary web-native binary .sc loader: scApi.request('open_link', { design: 'virtual_drive/<name>' })
+      // Primary web-native binary .sc loader: ?design= / open_link, with native FileSystemFileHandle fallback!
       if (assemblyState.bodies.length === 0) {
         try {
           await withTimeout(
             scApi.request('open_link', { design: `virtual_drive/${encodeURIComponent(fileName)}` }),
-            8000
+            5000
           );
         } catch (_) {}
-        for (let i = 0; i < 16; i++) {
-          await withTimeout(refreshAssemblyModel(), 2500).catch(() => {});
+        for (let i = 0; i < 10; i++) {
+          await withTimeout(refreshAssemblyModel(), 2000).catch(() => {});
           if (assemblyState.bodies.length > 0) break;
-          await new Promise(r => setTimeout(r, 200));
+          await new Promise(r => setTimeout(r, 180));
+        }
+      }
+
+      if (assemblyState.bodies.length === 0 && uint8Bytes) {
+        try {
+          const fh = await writeOpfsFileBytes(fileName, uint8Bytes);
+          if (fh) {
+            queuedPickerFileHandle = fh;
+            await withTimeout(scApi.execute('file.open', {}), 4000).catch(() => {});
+            for (let i = 0; i < 12; i++) {
+              await new Promise(r => setTimeout(r, 200));
+              await withTimeout(refreshAssemblyModel(), 2000).catch(() => {});
+              if (assemblyState.bodies.length > 0) break;
+            }
+          }
+        } catch (_) {
+          queuedPickerFileHandle = null;
         }
       }
 
@@ -2298,7 +2315,7 @@
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async function(...args) {
       const urlStr = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
-      const vMatch = /\/virtual_drive\/([^?#]+)/.exec(urlStr);
+      const vMatch = /(?:^|\/)virtual_drive\/([^?#]+)/.exec(urlStr);
       if (vMatch) {
         const fn = decodeURIComponent(vMatch[1]);
         const bytes = virtualDriveBlobs.get(fn) || (await readOpfsFileBytes(fn));
