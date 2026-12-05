@@ -2249,6 +2249,11 @@
       }
     });
 
+    // Prevent internal WASM beforeunload modal dialogs since we auto-checkpoint to OPFS + Cloud Sync!
+    window.addEventListener('beforeunload', (ev) => {
+      ev.stopImmediatePropagation();
+    }, true);
+
     window.addEventListener('pagehide', () => {
       checkpointWorkspaceState(false);
       autoSaveOpfsQuiet();
