@@ -553,7 +553,7 @@
   <script type="module">
     const WASM_FILENAME = 'solidcraft-web-7fbfae90f8f8f754_bg.wasm';
     const JS_FILENAME = './solidcraft-web-7fbfae90f8f8f754.js';
-    const WASM_CACHE_NAME = 'solidcraft-mobile-wasm-v0541';
+    const WASM_CACHE_NAME = 'solidcraft-mobile-wasm-v2';
     const STATE_STORAGE_KEY = 'solidcraft_studio_state_v3';
     const VAULT_KEY_STORAGE = 'sc_vault_key_v1';
     const SYNC_CREDS_STORAGE = 'sc_sync_creds_v1';
@@ -2301,8 +2301,9 @@
           const cache = await caches.open(WASM_CACHE_NAME);
           const hit = (await cache.match(fullWasmUrl)) || (await cache.match(WASM_FILENAME));
           if (hit) {
-            setProgress(90, 'Streaming cached SolidCraft engine from device…');
-            return new Response(hit.body, { headers: { 'Content-Type': 'application/wasm' } });
+            setProgress(90, 'Loading cached SolidCraft engine from device…');
+            const buf = await hit.arrayBuffer();
+            if (buf && buf.byteLength > 180_000_000) return buf;
           }
         }
       } catch (_) {}
@@ -2349,10 +2350,9 @@
       const wasmBuf = await new Response(decompressedStream).arrayBuffer();
 
       try {
-        if ('caches' in window) {
-          caches.open(WASM_CACHE_NAME).then(c =>
-            c.put(fullWasmUrl, new Response(wasmBuf, { headers: { 'Content-Type': 'application/wasm' } }))
-          ).catch(() => {});
+        if ('caches' in window && wasmBuf.byteLength > 180_000_000) {
+          const cache = await caches.open(WASM_CACHE_NAME);
+          await cache.put(fullWasmUrl, new Response(wasmBuf.slice(0), { headers: { 'Content-Type': 'application/wasm' } }));
         }
       } catch (_) {}
       return wasmBuf;
