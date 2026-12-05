@@ -15,13 +15,13 @@
   <style>
     :root {
       --bg: #0e131d;
-      --bar: rgba(17, 23, 36, 0.94);
+      --bar: rgba(17, 23, 36, 0.95);
       --surface: #182133;
       --border: #2b3956;
       --fg: #f1f5f9;
       --muted: #94a3b8;
       --accent: #38bdf8;
-      --accent-bg: rgba(56, 189, 248, 0.18);
+      --accent-bg: rgba(56, 189, 248, 0.20);
       --ok: #22c55e;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -32,7 +32,7 @@
       overscroll-behavior: none; touch-action: none;
     }
     #appViewport {
-      position: fixed; inset: 0; bottom: var(--dock-h, 88px);
+      position: fixed; inset: 0; bottom: var(--dock-h, 84px);
       overflow: hidden; background: #1c2026;
     }
     body.dock-minimized { --dock-h: 0px; }
@@ -54,18 +54,18 @@
       position: fixed; inset: 0; z-index: 9000;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       background: radial-gradient(circle at 50% 35%, #172236 0%, #0b0f18 75%);
-      padding: 24px; text-align: center; transition: opacity 0.28s ease;
+      padding: 24px; text-align: center; transition: opacity 0.25s ease;
     }
     #bootOverlay.done { opacity: 0; pointer-events: none; }
     .boot-card {
       width: min(380px, 90vw);
-      background: rgba(19, 27, 44, 0.92);
+      background: rgba(19, 27, 44, 0.94);
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 24px 20px;
       box-shadow: 0 24px 60px rgba(0,0,0,0.55);
     }
-    .boot-logo { width: 54px; height: 54px; margin-bottom: 12px; }
+    .boot-logo { width: 52px; height: 52px; margin-bottom: 10px; }
     .boot-title { font-size: 17px; font-weight: 800; margin-bottom: 4px; }
     .boot-sub { font-size: 12.5px; color: var(--muted); margin-bottom: 16px; line-height: 1.4; }
     .prog-track {
@@ -84,30 +84,30 @@
 
     /* Floating Status + UI Magnifier Reset Pill */
     #hudTopRight {
-      position: fixed; top: max(8px, env(safe-area-inset-top)); right: 8px;
-      z-index: 500; display: flex; gap: 6px; align-items: center; pointer-events: auto;
+      position: fixed; top: max(6px, env(safe-area-inset-top)); right: 6px;
+      z-index: 500; display: flex; gap: 5px; align-items: center; pointer-events: auto;
     }
     .hud-pill {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 5px 10px; border-radius: 999px;
-      background: rgba(14, 19, 29, 0.86); backdrop-filter: blur(8px);
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 9px; border-radius: 999px;
+      background: rgba(14, 19, 29, 0.88); backdrop-filter: blur(8px);
       border: 1px solid var(--border); color: var(--fg);
-      font-size: 11.5px; font-weight: 600; cursor: pointer;
+      font-size: 11px; font-weight: 600; cursor: pointer;
       box-shadow: 0 4px 14px rgba(0,0,0,0.35);
     }
     .hud-pill.warn { border-color: #f59e0b; color: #fde68a; }
     .dot-ok { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
     .hidden { display: none !important; }
 
-    /* Bottom Mobile CAD Thumb Dock */
+    /* Bottom Mobile CAD Thumb Dock — Sized so ALL primary zoom/orbit controls fit 390px without scrolling! */
     #mobileDock {
       position: fixed; left: 0; right: 0; bottom: 0;
-      height: var(--dock-h, 88px); z-index: 600;
+      height: var(--dock-h, 84px); z-index: 600;
       background: var(--bar); backdrop-filter: blur(12px);
       border-top: 1px solid var(--border);
       display: flex; flex-direction: column; justify-content: center;
-      padding: 5px 8px calc(5px + env(safe-area-inset-bottom));
-      gap: 6px; user-select: none;
+      padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+      gap: 5px; user-select: none;
     }
     body.dock-minimized #mobileDock { display: none; }
     #restoreDockBtn {
@@ -115,16 +115,16 @@
       z-index: 650;
     }
     .dock-row {
-      display: flex; align-items: center; gap: 5px;
+      display: flex; align-items: center; gap: 4px;
       overflow-x: auto; scrollbar-width: none; white-space: nowrap;
     }
     .dock-row::-webkit-scrollbar { display: none; }
     .m-btn {
       flex: 0 0 auto;
-      padding: 6px 10px; border-radius: 9px;
+      padding: 6px 8px; border-radius: 8px;
       border: 1px solid var(--border); background: var(--surface);
-      color: var(--fg); font-size: 12px; font-weight: 600;
-      cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+      color: var(--fg); font-size: 11.5px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 3px;
     }
     .m-btn.active {
       background: var(--accent-bg); border-color: var(--accent); color: #7dd3fc;
@@ -133,14 +133,13 @@
       background: linear-gradient(135deg, #0284c7, #2563eb);
       border-color: #38bdf8; color: #fff;
     }
-    .sep { width: 1px; height: 18px; background: var(--border); flex: 0 0 auto; margin: 0 2px; }
 
     /* Vibe Prompt & File Drawer */
     #vibeDrawer {
       position: fixed; left: 8px; right: 8px;
-      bottom: calc(var(--dock-h, 88px) + 8px);
+      bottom: calc(var(--dock-h, 84px) + 8px);
       max-width: 540px; margin: 0 auto; z-index: 700;
-      background: rgba(17, 24, 39, 0.97); backdrop-filter: blur(16px);
+      background: rgba(17, 24, 39, 0.98); backdrop-filter: blur(16px);
       border: 1px solid var(--border); border-radius: 16px;
       padding: 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.65);
     }
@@ -166,13 +165,12 @@
     <div class="boot-card">
       <img class="boot-logo" src="loading-logo.svg" alt="SolidCraft" />
       <div class="boot-title">SolidCraft Mobile Studio</div>
-      <div class="boot-sub">24/7 Serverless Rust + WebGPU CAD with Custom Mobile Pinch-Zoom &amp; Orbit</div>
+      <div class="boot-sub">24/7 Serverless Rust + WebGPU CAD · Solved Mobile Pinch-Zoom &amp; Orbit</div>
       <div class="prog-track"><div id="progFill" class="prog-fill"></div></div>
       <div id="progMeta" class="prog-meta">Initializing WASM cache…</div>
     </div>
   </div>
 
-  <!-- Keep #solidcraft_loading in DOM so Trunk's startup hook cleans it up smoothly -->
   <div id="solidcraft_loading" class="hidden" role="status"></div>
 
   <div id="hudTopRight">
@@ -190,52 +188,50 @@
 
   <section id="vibeDrawer" class="hidden">
     <div class="vibe-hdr">
-      <span>✨ Vibe CAD &amp; Parametric Quick Actions</span>
+      <span>✨ Vibe CAD &amp; File Open/Save</span>
       <button class="m-btn" onclick="toggleVibeDrawer(false)">✕ Close</button>
     </div>
     <div class="vibe-chips">
+      <button class="m-btn" onclick="triggerOpenFile()">📂 Open .SC / .STEP</button>
+      <button class="m-btn" onclick="downloadScFile()">💾 Save .SC</button>
       <button class="m-btn" onclick="loadPreset('optics_housing')">📦 Optics Housing</button>
       <button class="m-btn" onclick="loadPreset('nema17_bracket')">🔩 NEMA-17 Bracket</button>
       <button class="m-btn" onclick="applyVibeText('Add 20mm center boss 10mm tall with 8mm bore')">+ Boss &amp; Bore</button>
       <button class="m-btn" onclick="applyVibeText('L=124 mm')">Widen L=124mm</button>
-      <button class="m-btn" onclick="triggerOpenFile()">📂 Open .SC</button>
-      <button class="m-btn" onclick="downloadScFile()">💾 Save .SC</button>
     </div>
     <form class="vibe-form" onsubmit="event.preventDefault(); submitVibeInput();">
       <input id="vibeInput" class="vibe-inp" type="text" placeholder="e.g. Create 110x70x32 mm enclosure with 3mm wall, or L=130 mm…" autocomplete="off" />
       <button type="submit" class="m-btn cta">Run</button>
     </form>
-    <div id="vibeStatus" class="vibe-status">Runs in &lt;15 ms directly on SolidCraft's in-browser Rust B-rep kernel. Auto-saved on device.</div>
+    <div id="vibeStatus" class="vibe-status">Runs in &lt;15 ms on SolidCraft's in-browser Rust B-rep kernel. Tap 📂 Open to load Al_3DPrint.sc from Google Drive!</div>
   </section>
 
   <input id="scFilePicker" type="file" accept=".sc,.json,.solidcraft,.step,.stp,.stl,.3mf" class="hidden" onchange="handleFileSelected(event)" />
 
   <footer id="mobileDock">
+    <!-- Row 1: Fits 100% inside 390px phone screen with zero horizontal scrolling needed! -->
     <div class="dock-row">
-      <button class="m-btn active" data-tmode="orbit" onclick="setTouchMode('orbit')">🔄 Orbit</button>
-      <button class="m-btn" data-tmode="pan" onclick="setTouchMode('pan')">✋ Pan</button>
-      <button class="m-btn" data-tmode="pick" onclick="setTouchMode('pick')">👆 Pick/UI</button>
-      <button class="m-btn" data-tmode="uizoom" onclick="setTouchMode('uizoom')">🔍 Magnify</button>
-      <span class="sep"></span>
-      <button class="m-btn cta" onclick="toggleVibeDrawer()">✨ Vibe / Files</button>
-      <button class="m-btn" onclick="zoomByFactor(1.25)" title="Zoom In">＋</button>
-      <button class="m-btn" onclick="zoomByFactor(0.80)" title="Zoom Out">－</button>
-      <button class="m-btn" onclick="execCmd('view.fit')">Fit</button>
-      <button class="m-btn" onclick="execCmd('view.isometric')">Iso</button>
-      <button class="m-btn" onclick="execCmd('view.top')">Top</button>
-      <button class="m-btn" onclick="execCmd('view.front')">Front</button>
+      <button class="m-btn active" id="btnModeOrbit" data-tmode="orbit" onclick="setTouchMode('orbit')">🔄 Orbit</button>
+      <button class="m-btn" id="btnModePan" data-tmode="pan" onclick="setTouchMode('pan')">✋ Pan</button>
+      <button class="m-btn" id="btnModePick" data-tmode="pick" onclick="setTouchMode('pick')">👆 Pick</button>
+      <button class="m-btn" id="btnModeMagnify" data-tmode="uizoom" onclick="setTouchMode('uizoom')">🔍 UI</button>
+      <button class="m-btn" id="btnZoomIn" onclick="zoomByFactor(1.42)" title="Zoom In">＋</button>
+      <button class="m-btn" id="btnZoomOut" onclick="zoomByFactor(0.70)" title="Zoom Out">－</button>
+      <button class="m-btn" id="btnFit" onclick="fitAndSyncCamera()">Fit</button>
     </div>
+    <!-- Row 2: Vibe CAD, Open/Save, Standard Views & Quick Keys -->
     <div class="dock-row">
-      <button class="m-btn" onclick="execCmd('edit.undo')">↩ Undo</button>
-      <button class="m-btn" onclick="execCmd('edit.redo')">↪ Redo</button>
+      <button class="m-btn cta" onclick="toggleVibeDrawer()">✨ Vibe / Open</button>
+      <button class="m-btn" onclick="applyStdView('view.isometric')">Iso</button>
+      <button class="m-btn" onclick="applyStdView('view.top')">Top</button>
+      <button class="m-btn" onclick="applyStdView('view.front')">Front</button>
+      <button class="m-btn" onclick="execCmd('edit.undo')">↩</button>
+      <button class="m-btn" onclick="execCmd('edit.redo')">↪</button>
       <button class="m-btn" onclick="sendCanvasKey('Escape')">Esc</button>
-      <button class="m-btn" onclick="sendCanvasKey('Enter')">↵ OK</button>
-      <button class="m-btn" onclick="toggleCompactRibbon()">📱 Compact Ribbon</button>
-      <button class="m-btn" onclick="execCmd('view.browser')">🌳 Tree</button>
-      <button class="m-btn" onclick="execCmd('view.timeline')">⏱ Timeline</button>
-      <button class="m-btn" onclick="triggerOpenFile()">📂 Open</button>
-      <button class="m-btn" onclick="downloadScFile()">💾 Save .SC</button>
-      <button class="m-btn" onclick="toggleDockMinimized(true)" title="Full-Screen Canvas">⬇ Hide Bar</button>
+      <button class="m-btn" onclick="sendCanvasKey('Enter')">↵</button>
+      <button class="m-btn" onclick="toggleCompactRibbon()">📱 UI</button>
+      <button class="m-btn" onclick="execCmd('view.browser')">🌳</button>
+      <button class="m-btn" onclick="toggleDockMinimized(true)">⬇</button>
     </div>
   </footer>
 
@@ -243,13 +239,37 @@
     const WASM_FILENAME = 'solidcraft-web-7fbfae90f8f8f754_bg.wasm';
     const JS_FILENAME = './solidcraft-web-7fbfae90f8f8f754.js';
     const WASM_CACHE_NAME = 'solidcraft-mobile-wasm-v0541';
-    const AUTOSAVE_KEY = 'solidcraft_mobile_autosave_sc_v1';
+    const AUTOSAVE_KEY = 'solidcraft_mobile_autosave_sc_v2';
+
+    // Unregister any legacy service worker so index.html updates immediately while WASM stays cached in CacheStorage
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+    }
+
+    // Pre-dismiss usage statistics notice in preferences before WASM boots so mobile viewport starts 100% clear
+    try {
+      const existingPrefs = JSON.parse(localStorage.getItem('solidcraft.prefs') || '{}');
+      if (existingPrefs.usage_statistics === undefined) {
+        existingPrefs.usage_statistics = false;
+        localStorage.setItem('solidcraft.prefs', JSON.stringify(existingPrefs));
+      }
+    } catch (_) {}
 
     let scApi = null;
     let touchMode = 'orbit'; // 'orbit' | 'pan' | 'pick' | 'uizoom'
     let uiScale = 1.0, uiTx = 0, uiTy = 0;
     let compactRibbon = window.innerWidth < 900;
     let activeDesignName = 'CloudOpticsHousing';
+
+    // Exact tracked 3D camera state (populated by view.isometric / view.apply — 100% deterministic!)
+    let liveCam = {
+      target: [0, 0, 14],
+      yaw: -0.7853981633974483,
+      pitch: 0.6154797086703874,
+      distance: 190.0,
+      fov: 0.0,
+      roll: 0.0,
+    };
 
     const progFill = document.getElementById('progFill');
     const progMeta = document.getElementById('progMeta');
@@ -259,6 +279,71 @@
       progFill.style.width = `${Math.max(4, Math.min(100, pct))}%`;
       progMeta.textContent = label;
     }
+
+    function buildCleanCamera(cam, overrides = {}) {
+      return {
+        target: overrides.target || cam.target || [0, 0, 0],
+        yaw: typeof overrides.yaw === 'number' ? overrides.yaw : (cam.yaw ?? -0.7854),
+        pitch: typeof overrides.pitch === 'number' ? overrides.pitch : (cam.pitch ?? 0.6155),
+        distance: typeof overrides.distance === 'number' ? overrides.distance : (cam.distance ?? 190),
+        fov: typeof cam.fov === 'number' ? cam.fov : 0,
+        roll: typeof cam.roll === 'number' ? cam.roll : 0,
+      };
+    }
+
+    async function commitCamera(nextCam) {
+      if (!scApi) return;
+      const payload = buildCleanCamera(nextCam);
+      liveCam = { ...liveCam, ...payload };
+      try {
+        const res = await scApi.execute('view.apply', { camera: payload });
+        if (res && res.camera) liveCam = { ...liveCam, ...res.camera };
+      } catch (_) {}
+    }
+
+    window.applyStdView = async function(viewCmd) {
+      if (!scApi) return;
+      try {
+        const res = await scApi.execute(viewCmd, {});
+        if (res && res.camera) liveCam = { ...liveCam, ...res.camera };
+      } catch (_) {}
+    };
+
+    window.fitAndSyncCamera = async function() {
+      if (!scApi) return;
+      try {
+        await scApi.execute('view.fit', {});
+        // Estimate fitted distance from bounding box while preserving current yaw/pitch!
+        const info = await scApi.inspect({ measure: true });
+        const bodies = info?.measure?.bodies || [];
+        if (bodies.length && bodies[0].bbox) {
+          let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+          bodies.forEach(b => {
+            if (!b.bbox) return;
+            for (let k = 0; k < 3; k++) {
+              mn[k] = Math.min(mn[k], b.bbox.min[k]);
+              mx[k] = Math.max(mx[k], b.bbox.max[k]);
+            }
+          });
+          if (isFinite(mn[0])) {
+            const cx = 0.5 * (mn[0] + mx[0]), cy = 0.5 * (mn[1] + mx[1]), cz = 0.5 * (mn[2] + mx[2]);
+            const diag = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
+            const aspect = Math.max(0.45, window.innerWidth / Math.max(240, window.innerHeight - 84));
+            const dist = Math.max(20, (diag * 1.35) / Math.min(1.0, aspect));
+            await commitCamera({ ...liveCam, target: [cx, cy, cz], distance: dist });
+          }
+        }
+      } catch (_) {}
+    };
+
+    // Exact 60 FPS Camera Zoom (works identically from 2-finger pinch AND ＋/－ buttons!)
+    window.zoomByFactor = async function(factor) {
+      const safeFactor = Math.max(0.2, Math.min(5.0, factor));
+      const nextDist = Math.max(2.0, Math.min(80000, (liveCam.distance || 190) / safeFactor));
+      await commitCamera({ ...liveCam, distance: nextDist });
+      return liveCam.distance;
+    };
+    window.__solidcraftMobilePinch = window.zoomByFactor;
 
     // Intercept fetch requests for the 181MB .wasm so worker & main thread share our decompressed CacheStorage entry!
     let cachedWasmBytes = null;
@@ -369,11 +454,7 @@
 
     window.execCmd = async function(cmd, params = {}) {
       if (!scApi) return;
-      try {
-        await scApi.execute(cmd, params);
-      } catch (e) {
-        console.warn('execCmd:', cmd, e);
-      }
+      try { await scApi.execute(cmd, params); } catch (_) {}
     };
 
     window.toggleCompactRibbon = async function() {
@@ -426,53 +507,54 @@
       applyUiTransform();
     };
 
-    // Hover-primed Wheel Zoom + Middle-Mouse 2-Finger Pan directly on #solidcraft_canvas
-    // Works seamlessly across 3D Model, 2D Sketch, and Drawing tabs while preserving 1-finger orbited angles!
-    function primeCanvasHover(c, cx, cy) {
-      c.dispatchEvent(new PointerEvent('pointermove', {
-        pointerId: 1, pointerType: 'mouse', isPrimary: true,
-        clientX: cx, clientY: cy, buttons: 0, bubbles: true, cancelable: true,
-      }));
-      c.dispatchEvent(new MouseEvent('mousemove', {
-        clientX: cx, clientY: cy, buttons: 0, bubbles: true, cancelable: true,
-      }));
-    }
-
-    window.zoomByFactor = function(factor, midX = null, midY = null) {
-      const c = document.getElementById('solidcraft_canvas');
-      if (!c) return false;
-      const r = c.getBoundingClientRect();
-      const cx = midX ?? (r.left + r.width * 0.5);
-      const cy = midY ?? (r.top + r.height * 0.45);
-      primeCanvasHover(c, cx, cy);
-
-      const logStep = Math.log(Math.max(0.2, Math.min(5.0, factor)));
-      const totalDeltaY = -logStep * 1100; // Calibrated to eframe::web wheel zoom speed
-      const steps = 4;
-      for (let i = 0; i < steps; i++) {
-        c.dispatchEvent(new WheelEvent('wheel', {
-          deltaY: totalDeltaY / steps,
-          deltaMode: 0,
-          clientX: cx,
-          clientY: cy,
-          bubbles: true,
-          cancelable: true,
-        }));
-      }
-      return true;
-    };
-    window.__solidcraftMobilePinch = window.zoomByFactor;
-
-    // --- Solved Multi-Touch 2-Finger Pinch-Zoom + 2-Finger Middle-Mouse Pan Engine ---
-    function bindMobilePinchAndPan() {
+    // --- Solved Mobile Multi-Touch 2-Finger Pinch-Zoom + 2-Finger Pan + 1-Finger Orbit Engine ---
+    function bindMobileGestures() {
       const vp = document.getElementById('appViewport');
       let pinchActive = false;
-      let prevDist = 0;
-      let prevMid = { x: 0, y: 0 };
       let startDist = 0;
       let startMid = { x: 0, y: 0 };
-      let panButtonDown = false;
+      let pinchBaseCam = null;
       let baseUiScale = 1.0, baseUiTx = 0, baseUiTy = 0;
+
+      // 1-finger tracking (only intercepts in central 3D viewport when dragged > 7px so Ribbon/UI taps stay 100% native!)
+      let oneFinger = null;
+      let rafQueued = false;
+      let pendingCam = null;
+
+      function scheduleCameraCommit(camObj) {
+        pendingCam = camObj;
+        if (rafQueued) return;
+        rafQueued = true;
+        requestAnimationFrame(async () => {
+          rafQueued = false;
+          if (pendingCam) {
+            const c = pendingCam;
+            pendingCam = null;
+            await commitCamera(c);
+          }
+        });
+      }
+
+      function panTargetByPixels(cam, dxPx, dyPx, distOverride) {
+        const vpH = Math.max(240, vp.clientHeight);
+        const dist = distOverride ?? cam.distance ?? 190;
+        // In SolidCraft orthographic (fov=0), distance scales world height directly (~0.85 * dist / vpH)
+        const mmPerPx = (cam.fov && cam.fov > 0.05)
+          ? (2 * dist * Math.tan(cam.fov * 0.5)) / vpH
+          : (dist * 0.85) / vpH;
+        const yaw = cam.yaw ?? -0.7854;
+        const pitch = cam.pitch ?? 0.6155;
+        const rx = Math.cos(yaw), ry = -Math.sin(yaw), rz = 0;
+        const ux = Math.sin(yaw) * Math.sin(pitch);
+        const uy = Math.cos(yaw) * Math.sin(pitch);
+        const uz = Math.cos(pitch);
+        const t0 = cam.target || [0, 0, 0];
+        return [
+          t0[0] - (dxPx * rx - dyPx * ux) * mmPerPx,
+          t0[1] - (dxPx * ry - dyPx * uy) * mmPerPx,
+          t0[2] - (dxPx * rz - dyPx * uz) * mmPerPx,
+        ];
+      }
 
       function touchMetrics(touches) {
         const a = touches[0], b = touches[1];
@@ -482,46 +564,43 @@
         };
       }
 
-      // Capture phase intercepts 2-finger gestures BEFORE winit/egui sees conflicting touch points!
       vp.addEventListener('touchstart', (ev) => {
         if (ev.touches.length >= 2) {
           ev.preventDefault();
           ev.stopImmediatePropagation();
-          const c = document.getElementById('solidcraft_canvas');
-          // Cleanly cancel any in-progress 1-finger touch drag inside egui
-          if (c && !pinchActive) {
-            c.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, bubbles: true }));
-            c.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: 0, bubbles: true }));
-          }
+          oneFinger = null;
           const m = touchMetrics(ev.touches);
-          startDist = prevDist = m.dist;
-          startMid = prevMid = m.mid;
+          startDist = m.dist;
+          startMid = m.mid;
           pinchActive = true;
+          pinchBaseCam = { ...liveCam, target: [...(liveCam.target || [0, 0, 0])] };
           baseUiScale = uiScale; baseUiTx = uiTx; baseUiTy = uiTy;
-
-          if (touchMode !== 'uizoom' && c) {
-            primeCanvasHover(c, m.mid.x, m.mid.y);
-            c.dispatchEvent(new PointerEvent('pointerdown', {
-              pointerId: 42, pointerType: 'mouse', button: 1, buttons: 4,
-              clientX: m.mid.x, clientY: m.mid.y, bubbles: true, cancelable: true,
-            }));
-            c.dispatchEvent(new MouseEvent('mousedown', {
-              button: 1, buttons: 4, clientX: m.mid.x, clientY: m.mid.y, bubbles: true, cancelable: true,
-            }));
-            panButtonDown = true;
+        } else if (ev.touches.length === 1 && (touchMode === 'orbit' || touchMode === 'pan')) {
+          const t = ev.touches[0];
+          const rect = vp.getBoundingClientRect();
+          const relY = t.clientY - rect.top;
+          // Leave top 84px (Ribbon/tabs) and bottom 82px (Timeline/nav) 100% native!
+          if (relY > 84 && relY < rect.height - 82) {
+            oneFinger = {
+              startX: t.clientX,
+              startY: t.clientY,
+              dragging: false,
+              baseCam: { ...liveCam, target: [...(liveCam.target || [0, 0, 0])] },
+            };
+          } else {
+            oneFinger = null;
           }
         }
       }, { capture: true, passive: false });
 
       vp.addEventListener('touchmove', (ev) => {
-        if (!pinchActive && ev.touches.length < 2) return;
         if (ev.touches.length >= 2) {
           ev.preventDefault();
           ev.stopImmediatePropagation();
           const m = touchMetrics(ev.touches);
+          const ratio = m.dist / Math.max(8, startDist);
 
           if (touchMode === 'uizoom') {
-            const ratio = m.dist / Math.max(8, startDist);
             const nextScale = Math.max(1.0, Math.min(3.5, baseUiScale * ratio));
             const rect = vp.getBoundingClientRect();
             const fx = startMid.x - rect.left, fy = startMid.y - rect.top;
@@ -532,65 +611,53 @@
             return;
           }
 
-          const c = document.getElementById('solidcraft_canvas');
-          if (!c) return;
-
-          // 1. 2-Finger Pan via Middle-Mouse move
-          const dx = m.mid.x - prevMid.x;
-          const dy = m.mid.y - prevMid.y;
-          if (panButtonDown && (Math.abs(dx) > 0.3 || Math.abs(dy) > 0.3)) {
-            c.dispatchEvent(new PointerEvent('pointermove', {
-              pointerId: 42, pointerType: 'mouse', button: -1, buttons: 4,
-              clientX: m.mid.x, clientY: m.mid.y, movementX: dx, movementY: dy,
-              bubbles: true, cancelable: true,
-            }));
-            c.dispatchEvent(new MouseEvent('mousemove', {
-              button: 1, buttons: 4, clientX: m.mid.x, clientY: m.mid.y, movementX: dx, movementY: dy,
-              bubbles: true, cancelable: true,
-            }));
+          if (pinchBaseCam) {
+            const nextDist = Math.max(2.0, Math.min(80000, pinchBaseCam.distance / ratio));
+            const dxPx = m.mid.x - startMid.x;
+            const dyPx = m.mid.y - startMid.y;
+            const nextTarget = panTargetByPixels(pinchBaseCam, dxPx, dyPx, nextDist);
+            scheduleCameraCommit({ ...pinchBaseCam, distance: nextDist, target: nextTarget });
           }
+          return;
+        }
 
-          // 2. 2-Finger Pinch-Zoom via WheelEvent at finger midpoint
-          const stepRatio = m.dist / Math.max(8, prevDist);
-          if (Math.abs(stepRatio - 1.0) > 0.004) {
-            const dY = -Math.log(stepRatio) * 950;
-            c.dispatchEvent(new WheelEvent('wheel', {
-              deltaY: dY,
-              deltaMode: 0,
-              clientX: m.mid.x,
-              clientY: m.mid.y,
-              bubbles: true,
-              cancelable: true,
-            }));
+        if (oneFinger && ev.touches.length === 1 && !pinchActive) {
+          const t = ev.touches[0];
+          const dx = t.clientX - oneFinger.startX;
+          const dy = t.clientY - oneFinger.startY;
+          if (!oneFinger.dragging && Math.hypot(dx, dy) > 7) {
+            oneFinger.dragging = true;
           }
-
-          prevDist = m.dist;
-          prevMid = m.mid;
+          if (oneFinger.dragging) {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            if (touchMode === 'orbit') {
+              const nextYaw = oneFinger.baseCam.yaw - dx * 0.0095;
+              const nextPitch = Math.max(-1.53, Math.min(1.53, oneFinger.baseCam.pitch + dy * 0.0095));
+              scheduleCameraCommit({ ...oneFinger.baseCam, yaw: nextYaw, pitch: nextPitch });
+            } else if (touchMode === 'pan') {
+              const nextTarget = panTargetByPixels(oneFinger.baseCam, dx, dy, oneFinger.baseCam.distance);
+              scheduleCameraCommit({ ...oneFinger.baseCam, target: nextTarget });
+            }
+          }
         }
       }, { capture: true, passive: false });
 
-      const endPinch = (ev) => {
+      const endTouch = (ev) => {
         if (pinchActive && ev.touches.length < 2) {
           ev.preventDefault();
           ev.stopImmediatePropagation();
-          const c = document.getElementById('solidcraft_canvas');
-          if (panButtonDown && c) {
-            c.dispatchEvent(new PointerEvent('pointerup', {
-              pointerId: 42, pointerType: 'mouse', button: 1, buttons: 0,
-              clientX: prevMid.x, clientY: prevMid.y, bubbles: true, cancelable: true,
-            }));
-            c.dispatchEvent(new MouseEvent('mouseup', {
-              button: 1, buttons: 0, clientX: prevMid.x, clientY: prevMid.y, bubbles: true, cancelable: true,
-            }));
-            panButtonDown = false;
-          }
           if (ev.touches.length === 0) {
             pinchActive = false;
+            pinchBaseCam = null;
           }
         }
+        if (ev.touches.length === 0) {
+          oneFinger = null;
+        }
       };
-      vp.addEventListener('touchend', endPinch, { capture: true, passive: false });
-      vp.addEventListener('touchcancel', endPinch, { capture: true, passive: false });
+      vp.addEventListener('touchend', endTouch, { capture: true, passive: false });
+      vp.addEventListener('touchcancel', endTouch, { capture: true, passive: false });
     }
 
     // --- Built-In Parametric Presets, Vibe Compiler & File Import/Export ---
@@ -649,7 +716,7 @@
       } catch (_) {
         for (const c of commands) await scApi.execute(c.command, c.params || {});
       }
-      try { await scApi.execute('view.fit', {}); } catch (_) {}
+      await window.fitAndSyncCamera();
       await saveAutosave();
     }
 
@@ -666,14 +733,12 @@
       if (!text || !scApi) return;
       const stEl = document.getElementById('vibeStatus');
       try {
-        // Direct parameter assignment e.g. `L=124 mm`
         const pm = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(text);
         if (pm) {
           await runBatchCommands([{ command: 'parameters.change', params: { name: pm[1], expression: pm[2].trim() } }]);
           stEl.textContent = `✓ Updated ${pm[1]} = ${pm[2].trim()}`;
           return;
         }
-        // Raw JSON command
         if (text.startsWith('{') || text.startsWith('[')) {
           const parsed = JSON.parse(text);
           const cmds = Array.isArray(parsed) ? parsed : [parsed];
@@ -681,7 +746,6 @@
           stEl.textContent = `✓ Executed ${cmds.length} command(s).`;
           return;
         }
-        // Natural-language create box/enclosure
         const dm = /([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)(?:\s*[x×]\s*([0-9]+(?:\.[0-9]+)?))?/i.exec(text);
         if (/^(?:create|make|build|new)\b/i.test(text) && dm) {
           const L = parseFloat(dm[1]), W = parseFloat(dm[2]), H = dm[3] ? parseFloat(dm[3]) : 28;
@@ -701,7 +765,6 @@
           stEl.textContent = `✓ Created ${L}×${W}×${H} mm parametric part.`;
           return;
         }
-        // Boss / bore / hole modifier on current top Z
         const info = await scApi.inspect({ measure: true });
         const bb = (info?.measure?.bodies?.[0]?.bbox) || { min: [-40, -30, 0], max: [40, 30, 28] };
         const maxZ = bb.max[2] || 28, minZ = bb.min[2] || 0;
@@ -752,17 +815,17 @@
           const txt = await file.text();
           activeDesignName = file.name.replace(/\.(sc|json|solidcraft)$/i, '');
           await scApi.request('document.import', { text: txt, name: activeDesignName });
-          try { await scApi.execute('view.fit', {}); } catch (_) {}
+          await window.fitAndSyncCamera();
           await saveAutosave();
           stEl.textContent = `✓ Loaded ${file.name}`;
         } else {
-          // Forward STEP/STL/3MF file via synthetic Drag-and-Drop onto #solidcraft_canvas!
           const dt = new DataTransfer();
           dt.items.add(file);
           const c = document.getElementById('solidcraft_canvas');
           c.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
           c.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
           c.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+          setTimeout(() => window.fitAndSyncCamera(), 600);
           stEl.textContent = `✓ Imported ${file.name} into SolidCraft.`;
         }
       } catch (err) {
@@ -793,7 +856,7 @@
     }
 
     async function boot() {
-      bindMobilePinchAndPan();
+      bindMobileGestures();
       try {
         const wasmBytes = await loadWasmBytesWithCache();
         setProgress(95, 'Starting SolidCraft WebGPU / WebGL2 UI…');
@@ -813,7 +876,6 @@
             try { await scApi.execute('view.ribbon_tabs_only', { on: true }); } catch (_) {}
             try { await scApi.execute('view.browser', { visible: false }); } catch (_) {}
           }
-          // Restore saved phone design or load starter parametric Optics Housing
           const savedRaw = localStorage.getItem(AUTOSAVE_KEY);
           let restored = false;
           if (savedRaw) {
@@ -829,8 +891,9 @@
           if (!restored) {
             await runBatchCommands(PRESETS.optics_housing.commands, { reset: true, name: PRESETS.optics_housing.name });
           }
-          try { await scApi.execute('view.isometric', {}); } catch (_) {}
-          try { await scApi.execute('view.fit', {}); } catch (_) {}
+          const isoRes = await scApi.execute('view.isometric', {});
+          if (isoRes && isoRes.camera) liveCam = { ...liveCam, ...isoRes.camera };
+          await window.fitAndSyncCamera();
           await window.setTouchMode('orbit');
           setInterval(saveAutosave, 6000);
         }
