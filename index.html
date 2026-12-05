@@ -723,11 +723,12 @@
       await hydrateCatalogAndOpenDefault(true);
     };
 
-    // --- OPFS Native Binary .SC Storage (`navigator.storage.getDirectory()` -> `sc/<name>.sc` -> `/opfs/<name>.sc`) ---
+    // --- OPFS Root Binary .SC Storage (`navigator.storage.getDirectory()` -> `<name>.sc` -> `/opfs/<name>.sc`) ---
+    let queuedPickerFileHandle = null;
+
     async function getOpfsScDir() {
       if (!navigator.storage || !navigator.storage.getDirectory) return null;
-      const root = await navigator.storage.getDirectory();
-      return root.getDirectoryHandle('sc', { create: true });
+      return navigator.storage.getDirectory();
     }
 
     async function readOpfsFileBytes(fileName) {
@@ -743,15 +744,15 @@
 
     async function writeOpfsFileBytes(fileName, uint8Bytes) {
       const dir = await getOpfsScDir();
-      if (!dir) return false;
+      if (!dir) return null;
       const fh = await dir.getFileHandle(fileName, { create: true });
       if (fh.createWritable) {
         const w = await fh.createWritable();
         await w.write(uint8Bytes);
         await w.close();
-        return true;
+        return fh;
       }
-      return false;
+      return null;
     }
 
     async function dropBinaryFileOntoCanvas(fileName, uint8Bytes) {
@@ -770,28 +771,30 @@
       activeDriveFile = fileName;
       updateActiveFileBadge();
 
-      const withTimeout = (p, ms = 3500) => Promise.race([
+      const withTimeout = (p, ms = 5000) => Promise.race([
         p,
         new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)),
       ]);
 
-      let opened = false;
+      let fh = null;
       try {
-        const wrote = await writeOpfsFileBytes(fileName, uint8Bytes);
-        if (wrote) {
-          await withTimeout(scApi.execute('doc.open', { path: `/opfs/${fileName}` }), 3500);
-          opened = true;
+        fh = await writeOpfsFileBytes(fileName, uint8Bytes);
+        if (fh) {
+          await withTimeout(scApi.execute('doc.open', { path: `/opfs/${fileName}` }), 5000);
         }
       } catch (_) {}
 
       await withTimeout(refreshAssemblyModel(), 3000).catch(() => {});
 
-      if (!opened || assemblyState.bodies.length === 0) {
-        await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
-        for (let i = 0; i < 20; i++) {
-          await new Promise(r => setTimeout(r, 140));
-          await refreshAssemblyModel();
-          if (assemblyState.bodies.length > 0) break;
+      // Fallback: pass genuine OPFS FileSystemFileHandle directly to SolidCraft's native file.open!
+      if (assemblyState.bodies.length === 0 && fh) {
+        try {
+          queuedPickerFileHandle = fh;
+          await withTimeout(scApi.execute('file.open', {}), 5000);
+          await new Promise(r => setTimeout(r, 350));
+          await withTimeout(refreshAssemblyModel(), 3000);
+        } catch (_) {
+          queuedPickerFileHandle = null;
         }
       }
 
@@ -1635,12 +1638,15 @@
       }
       return origInputClick.apply(this, args);
     };
-    if ('showOpenFilePicker' in window) {
-      window.showOpenFilePicker = async function() {
-        openDriveModal('drive');
-        throw new DOMException('Redirected to Google Drive CAD Browser', 'AbortError');
-      };
-    }
+    window.showOpenFilePicker = async function() {
+      if (queuedPickerFileHandle) {
+        const h = queuedPickerFileHandle;
+        queuedPickerFileHandle = null;
+        return [h];
+      }
+      openDriveModal('drive');
+      throw new DOMException('Redirected to Google Drive CAD Browser', 'AbortError');
+    };
 
     window.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
@@ -2380,8 +2386,9 @@
           await new Promise(r => setTimeout(r, 80));
         }
 
-        document.getElementById('bootOverlay').classList.add('done');
-        updateStatusPill();
+        const safetyDismiss = setTimeout(() => {
+          document.getElementById('bootOverlay').classList.add('done');
+        }, 8000);
 
         if (scApi) {
           if (window.innerWidth < 900) {
@@ -2395,7 +2402,10 @@
           pullCloudState(false);
           startSyncHeartbeat();
         }
+        clearTimeout(safetyDismiss);
         setProgress(100, 'Ready!');
+        document.getElementById('bootOverlay').classList.add('done');
+        updateStatusPill();
       } catch (err) {
         setProgress(100, `Boot error: ${err.message || err}`);
         document.getElementById('bootOverlay').classList.add('done');
