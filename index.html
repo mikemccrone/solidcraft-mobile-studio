@@ -10,6 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="32x32" href="icons/32x32/io.tangencylabs.solidcraft.png" />
   <link rel="apple-touch-icon" href="icons/256x256/io.tangencylabs.solidcraft.png" />
+  <link rel="modulepreload" href="./solidcraft-web-7fbfae90f8f8f754.js" />
   <link rel="stylesheet" href="./loading-634fa0b5b7122e99.css" />
   <style>
     :root {
@@ -425,36 +426,32 @@
       applyUiTransform();
     };
 
-    function buildCleanCamera(cam, overrides = {}) {
-      return {
-        target: overrides.target || cam.target || [0, 0, 0],
-        yaw: typeof overrides.yaw === 'number' ? overrides.yaw : (cam.yaw || 0),
-        pitch: typeof overrides.pitch === 'number' ? overrides.pitch : (cam.pitch || 0),
-        distance: typeof overrides.distance === 'number' ? overrides.distance : (cam.distance || 200),
-        fov: typeof cam.fov === 'number' ? cam.fov : 0,
-        roll: typeof cam.roll === 'number' ? cam.roll : 0,
-      };
+    // Hover-primed Wheel Zoom + Middle-Mouse 2-Finger Pan directly on #solidcraft_canvas
+    // Works seamlessly across 3D Model, 2D Sketch, and Drawing tabs while preserving 1-finger orbited angles!
+    function primeCanvasHover(c, cx, cy) {
+      c.dispatchEvent(new PointerEvent('pointermove', {
+        pointerId: 1, pointerType: 'mouse', isPrimary: true,
+        clientX: cx, clientY: cy, buttons: 0, bubbles: true, cancelable: true,
+      }));
+      c.dispatchEvent(new MouseEvent('mousemove', {
+        clientX: cx, clientY: cy, buttons: 0, bubbles: true, cancelable: true,
+      }));
     }
 
-    // Mathematical 3D Camera Zoom & Pan via `ui.camera` + `view.apply` (60 FPS on Mobile GPU!)
-    window.zoomByFactor = async function(factor, midX = null, midY = null) {
-      if (!scApi) return false;
-      try {
-        const cam = await scApi.request('ui.camera');
-        if (cam && typeof cam.distance === 'number') {
-          const nextDist = Math.max(1.5, Math.min(80000, cam.distance / factor));
-          await scApi.execute('view.apply', { camera: buildCleanCamera(cam, { distance: nextDist }) });
-          return true;
-        }
-      } catch (_) {}
-      // Fallback for 2D Sketch / Drawing views: synthetic WheelEvent at focal point
+    window.zoomByFactor = function(factor, midX = null, midY = null) {
       const c = document.getElementById('solidcraft_canvas');
-      if (c) {
-        const r = c.getBoundingClientRect();
-        const cx = midX ?? (r.left + r.width * 0.5);
-        const cy = midY ?? (r.top + r.height * 0.5);
+      if (!c) return false;
+      const r = c.getBoundingClientRect();
+      const cx = midX ?? (r.left + r.width * 0.5);
+      const cy = midY ?? (r.top + r.height * 0.45);
+      primeCanvasHover(c, cx, cy);
+
+      const logStep = Math.log(Math.max(0.2, Math.min(5.0, factor)));
+      const totalDeltaY = -logStep * 1100; // Calibrated to eframe::web wheel zoom speed
+      const steps = 4;
+      for (let i = 0; i < steps; i++) {
         c.dispatchEvent(new WheelEvent('wheel', {
-          deltaY: factor > 1 ? -120 : 120,
+          deltaY: totalDeltaY / steps,
           deltaMode: 0,
           clientX: cx,
           clientY: cy,
@@ -466,16 +463,16 @@
     };
     window.__solidcraftMobilePinch = window.zoomByFactor;
 
-    // --- Solved Multi-Touch 2-Finger Pinch-Zoom + 2-Finger Pan Gesture Engine ---
+    // --- Solved Multi-Touch 2-Finger Pinch-Zoom + 2-Finger Middle-Mouse Pan Engine ---
     function bindMobilePinchAndPan() {
       const vp = document.getElementById('appViewport');
       let pinchActive = false;
+      let prevDist = 0;
+      let prevMid = { x: 0, y: 0 };
       let startDist = 0;
       let startMid = { x: 0, y: 0 };
-      let baseCam = null;
+      let panButtonDown = false;
       let baseUiScale = 1.0, baseUiTx = 0, baseUiTy = 0;
-      let rafPending = false;
-      let latestTouches = null;
 
       function touchMetrics(touches) {
         const a = touches[0], b = touches[1];
@@ -486,17 +483,32 @@
       }
 
       // Capture phase intercepts 2-finger gestures BEFORE winit/egui sees conflicting touch points!
-      vp.addEventListener('touchstart', async (ev) => {
+      vp.addEventListener('touchstart', (ev) => {
         if (ev.touches.length >= 2) {
           ev.preventDefault();
           ev.stopImmediatePropagation();
+          const c = document.getElementById('solidcraft_canvas');
+          // Cleanly cancel any in-progress 1-finger touch drag inside egui
+          if (c && !pinchActive) {
+            c.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, bubbles: true }));
+            c.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: 0, bubbles: true }));
+          }
           const m = touchMetrics(ev.touches);
-          startDist = m.dist;
-          startMid = m.mid;
+          startDist = prevDist = m.dist;
+          startMid = prevMid = m.mid;
           pinchActive = true;
           baseUiScale = uiScale; baseUiTx = uiTx; baseUiTy = uiTy;
-          if (touchMode !== 'uizoom' && scApi) {
-            try { baseCam = await scApi.request('ui.camera'); } catch (_) { baseCam = null; }
+
+          if (touchMode !== 'uizoom' && c) {
+            primeCanvasHover(c, m.mid.x, m.mid.y);
+            c.dispatchEvent(new PointerEvent('pointerdown', {
+              pointerId: 42, pointerType: 'mouse', button: 1, buttons: 4,
+              clientX: m.mid.x, clientY: m.mid.y, bubbles: true, cancelable: true,
+            }));
+            c.dispatchEvent(new MouseEvent('mousedown', {
+              button: 1, buttons: 4, clientX: m.mid.x, clientY: m.mid.y, bubbles: true, cancelable: true,
+            }));
+            panButtonDown = true;
           }
         }
       }, { capture: true, passive: false });
@@ -506,59 +518,54 @@
         if (ev.touches.length >= 2) {
           ev.preventDefault();
           ev.stopImmediatePropagation();
-          latestTouches = touchMetrics(ev.touches);
-          if (rafPending) return;
-          rafPending = true;
-          requestAnimationFrame(async () => {
-            rafPending = false;
-            if (!latestTouches || startDist <= 0) return;
-            const { dist, mid } = latestTouches;
-            const ratio = dist / startDist;
+          const m = touchMetrics(ev.touches);
 
-            if (touchMode === 'uizoom') {
-              const nextScale = Math.max(1.0, Math.min(3.5, baseUiScale * ratio));
-              const rect = vp.getBoundingClientRect();
-              const fx = startMid.x - rect.left, fy = startMid.y - rect.top;
-              uiScale = nextScale;
-              uiTx = (mid.x - rect.left) - ((fx - baseUiTx) / baseUiScale) * nextScale;
-              uiTy = (mid.y - rect.top) - ((fy - baseUiTy) / baseUiScale) * nextScale;
-              applyUiTransform();
-              return;
-            }
+          if (touchMode === 'uizoom') {
+            const ratio = m.dist / Math.max(8, startDist);
+            const nextScale = Math.max(1.0, Math.min(3.5, baseUiScale * ratio));
+            const rect = vp.getBoundingClientRect();
+            const fx = startMid.x - rect.left, fy = startMid.y - rect.top;
+            uiScale = nextScale;
+            uiTx = (m.mid.x - rect.left) - ((fx - baseUiTx) / baseUiScale) * nextScale;
+            uiTy = (m.mid.y - rect.top) - ((fy - baseUiTy) / baseUiScale) * nextScale;
+            applyUiTransform();
+            return;
+          }
 
-            if (baseCam && typeof baseCam.distance === 'number' && scApi) {
-              const nextDist = Math.max(1.5, Math.min(80000, baseCam.distance / ratio));
-              const dxPx = mid.x - startMid.x;
-              const dyPx = mid.y - startMid.y;
-              const vpH = Math.max(240, vp.clientHeight);
-              const fovRad = (typeof baseCam.fov === 'number' && baseCam.fov > 0.05) ? baseCam.fov : 0.55;
-              const mmPerPx = (2 * nextDist * Math.tan(fovRad * 0.5)) / vpH;
+          const c = document.getElementById('solidcraft_canvas');
+          if (!c) return;
 
-              const yaw = baseCam.yaw || 0;
-              const pitch = baseCam.pitch || 0;
-              // Exact SolidCraft Z-up orthonormal camera basis (verified against view.front/right/top)
-              const rx = Math.cos(yaw), ry = -Math.sin(yaw), rz = 0;
-              const ux = Math.sin(yaw) * Math.sin(pitch);
-              const uy = Math.cos(yaw) * Math.sin(pitch);
-              const uz = Math.cos(pitch);
+          // 1. 2-Finger Pan via Middle-Mouse move
+          const dx = m.mid.x - prevMid.x;
+          const dy = m.mid.y - prevMid.y;
+          if (panButtonDown && (Math.abs(dx) > 0.3 || Math.abs(dy) > 0.3)) {
+            c.dispatchEvent(new PointerEvent('pointermove', {
+              pointerId: 42, pointerType: 'mouse', button: -1, buttons: 4,
+              clientX: m.mid.x, clientY: m.mid.y, movementX: dx, movementY: dy,
+              bubbles: true, cancelable: true,
+            }));
+            c.dispatchEvent(new MouseEvent('mousemove', {
+              button: 1, buttons: 4, clientX: m.mid.x, clientY: m.mid.y, movementX: dx, movementY: dy,
+              bubbles: true, cancelable: true,
+            }));
+          }
 
-              const t0 = baseCam.target || [0, 0, 0];
-              const nextTarget = [
-                t0[0] - (dxPx * rx - dyPx * ux) * mmPerPx,
-                t0[1] - (dxPx * ry - dyPx * uy) * mmPerPx,
-                t0[2] - (dxPx * rz - dyPx * uz) * mmPerPx,
-              ];
-              try {
-                await scApi.execute('view.apply', {
-                  camera: buildCleanCamera(baseCam, { distance: nextDist, target: nextTarget }),
-                });
-              } catch (_) {}
-            } else {
-              // 2D Sketch fallback
-              await window.zoomByFactor(ratio > 1 ? 1.06 : 0.94, mid.x, mid.y);
-              startDist = dist;
-            }
-          });
+          // 2. 2-Finger Pinch-Zoom via WheelEvent at finger midpoint
+          const stepRatio = m.dist / Math.max(8, prevDist);
+          if (Math.abs(stepRatio - 1.0) > 0.004) {
+            const dY = -Math.log(stepRatio) * 950;
+            c.dispatchEvent(new WheelEvent('wheel', {
+              deltaY: dY,
+              deltaMode: 0,
+              clientX: m.mid.x,
+              clientY: m.mid.y,
+              bubbles: true,
+              cancelable: true,
+            }));
+          }
+
+          prevDist = m.dist;
+          prevMid = m.mid;
         }
       }, { capture: true, passive: false });
 
@@ -566,10 +573,19 @@
         if (pinchActive && ev.touches.length < 2) {
           ev.preventDefault();
           ev.stopImmediatePropagation();
+          const c = document.getElementById('solidcraft_canvas');
+          if (panButtonDown && c) {
+            c.dispatchEvent(new PointerEvent('pointerup', {
+              pointerId: 42, pointerType: 'mouse', button: 1, buttons: 0,
+              clientX: prevMid.x, clientY: prevMid.y, bubbles: true, cancelable: true,
+            }));
+            c.dispatchEvent(new MouseEvent('mouseup', {
+              button: 1, buttons: 0, clientX: prevMid.x, clientY: prevMid.y, bubbles: true, cancelable: true,
+            }));
+            panButtonDown = false;
+          }
           if (ev.touches.length === 0) {
             pinchActive = false;
-            baseCam = null;
-            latestTouches = null;
           }
         }
       };
