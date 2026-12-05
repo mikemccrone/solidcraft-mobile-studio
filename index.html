@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>SolidCraft Mobile Studio · Custom Touch CAD Web App</title>
+  <title>SolidCraft Mobile Studio · Google Drive &amp; AI CAD Workspace</title>
   <meta name="theme-color" content="#111622" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.webmanifest" />
@@ -14,42 +15,349 @@
   <link rel="stylesheet" href="./loading-634fa0b5b7122e99.css" />
   <style>
     :root {
-      --bg: #0e131d;
-      --bar: rgba(17, 23, 36, 0.95);
-      --surface: #182133;
-      --border: #2b3956;
+      --bg: #0c111b;
+      --panel: #101725;
+      --bar: rgba(15, 22, 35, 0.96);
+      --surface: #182235;
+      --surface-2: #1e2b42;
+      --border: #2a3957;
       --fg: #f1f5f9;
       --muted: #94a3b8;
       --accent: #38bdf8;
-      --accent-bg: rgba(56, 189, 248, 0.20);
+      --accent-bg: rgba(56, 189, 248, 0.18);
       --ok: #22c55e;
+      --warn: #f59e0b;
+      --ghost: #a78bfa;
+      --panel-h: 44dvh;
+      --sidebar-w: 390px;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100dvh;
       overflow: hidden; background: var(--bg); color: var(--fg);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-      overscroll-behavior: none; touch-action: none;
+      overscroll-behavior: none;
+    }
+    .hidden { display: none !important; }
+
+    /* Main Split Shell: Mobile Portrait = Top 3D + Bottom Open Assistant; Desktop/Landscape = Left 3D + Right Sidebar */
+    #mainShell {
+      display: flex; flex-direction: column;
+      width: 100vw; height: 100dvh; overflow: hidden;
+    }
+    #viewportPane {
+      position: relative; flex: 1 1 auto; min-height: 170px;
+      background: #1b2028; overflow: hidden;
     }
     #appViewport {
-      position: fixed; inset: 0; bottom: var(--dock-h, 84px);
+      position: absolute; inset: 0 0 42px 0;
       overflow: hidden; background: #1c2026;
+      touch-action: none;
     }
-    body.dock-minimized { --dock-h: 0px; }
     #canvasStage {
       width: 100%; height: 100%;
-      transform-origin: 0 0;
-      will-change: transform;
+      transform-origin: 0 0; will-change: transform;
     }
     #solidcraft_canvas {
-      width: 100% !important;
-      height: 100% !important;
-      display: block;
-      touch-action: none;
-      outline: none;
+      width: 100% !important; height: 100% !important;
+      display: block; touch-action: none; outline: none;
     }
 
-    /* Boot Progress Overlay */
+    /* Compact Touch Camera Strip along bottom of 3D Viewport */
+    #touchCamBar {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 42px;
+      z-index: 400; background: var(--bar);
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center; gap: 4px;
+      padding: 0 6px; overflow-x: auto; scrollbar-width: none;
+      white-space: nowrap; user-select: none;
+    }
+    #touchCamBar::-webkit-scrollbar { display: none; }
+
+    /* Floating Top-Right Viewport Status & UI Magnifier Reset */
+    #hudTopRight {
+      position: absolute; top: max(6px, env(safe-area-inset-top)); right: 6px;
+      z-index: 450; display: flex; gap: 5px; align-items: center;
+    }
+    .hud-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 8px; border-radius: 999px;
+      background: rgba(12, 17, 27, 0.88); backdrop-filter: blur(8px);
+      border: 1px solid var(--border); color: var(--fg);
+      font-size: 10.5px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    }
+    .hud-pill.warn { border-color: var(--warn); color: #fde68a; }
+    .dot-ok { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex-shrink: 0; }
+
+    /* Buttons */
+    .m-btn {
+      flex: 0 0 auto;
+      padding: 5px 8px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--fg); font-size: 11.5px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+      min-height: 30px;
+    }
+    .m-btn:active { transform: scale(0.97); }
+    .m-btn.active {
+      background: var(--accent-bg); border-color: var(--accent); color: #7dd3fc;
+    }
+    .m-btn.drive-btn {
+      background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.55); color: #86efac;
+    }
+    .m-btn.cta {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: #38bdf8; color: #fff;
+    }
+
+    /* Open-by-Default Assistant & Assembly Workspace Panel */
+    #studioPanel {
+      flex: 0 0 auto;
+      height: var(--panel-h, 44dvh);
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      z-index: 500; overflow: hidden;
+      padding-bottom: env(safe-area-inset-bottom);
+      transition: height 0.18s ease, width 0.18s ease;
+    }
+    body[data-panel-size="tall"] { --panel-h: 68dvh; }
+    body[data-panel-size="collapsed"] { --panel-h: 44px; }
+    body[data-panel-size="collapsed"] .panel-body { display: none !important; }
+
+    @media (min-width: 860px) {
+      #mainShell { flex-direction: row; }
+      #studioPanel {
+        width: var(--sidebar-w, 390px);
+        height: 100dvh !important;
+        border-top: none;
+        border-left: 1px solid var(--border);
+      }
+      body[data-panel-size="tall"] { --sidebar-w: 480px; }
+      body[data-panel-size="collapsed"] { --sidebar-w: 52px; }
+      body[data-panel-size="collapsed"] #panelHeader {
+        flex-direction: column; height: 100%; padding: 8px 4px; justify-content: flex-start; gap: 10px;
+      }
+      body[data-panel-size="collapsed"] .tab-lbl,
+      body[data-panel-size="collapsed"] #activeFileChip { display: none; }
+    }
+
+    #panelHeader {
+      flex: 0 0 42px; height: 42px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 8px; gap: 5px;
+      background: rgba(13, 19, 31, 0.98);
+      border-bottom: 1px solid var(--border);
+      user-select: none;
+    }
+    .panel-tabs { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+    .panel-tabs::-webkit-scrollbar { display: none; }
+    .p-tab {
+      padding: 5px 9px; border-radius: 8px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--muted); font-size: 12px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+    }
+    .p-tab.active {
+      background: var(--accent-bg); border-color: rgba(56, 189, 248, 0.5); color: #bae6fd;
+    }
+    .badge-cnt {
+      padding: 1px 5px; border-radius: 999px; font-size: 10px;
+      background: rgba(56, 189, 248, 0.22); color: #7dd3fc;
+    }
+    .panel-hdr-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    #activeFileChip {
+      max-width: 118px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      padding: 4px 7px; border-radius: 7px;
+      border: 1px solid rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.12);
+      color: #bbf7d0; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+
+    .panel-body {
+      flex: 1 1 auto; min-height: 0;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+
+    /* TAB 1: Persistent AI CAD Assistant */
+    #assistantLog {
+      flex: 1 1 auto; min-height: 0;
+      overflow-y: auto; touch-action: pan-y;
+      padding: 8px 10px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .msg-bub {
+      padding: 8px 10px; border-radius: 11px;
+      font-size: 12.5px; line-height: 1.42; word-break: break-word;
+      border: 1px solid var(--border);
+    }
+    .msg-bub.assistant {
+      background: var(--surface); color: var(--fg); align-self: flex-start; max-width: 96%;
+    }
+    .msg-bub.user {
+      background: rgba(2, 132, 199, 0.26); border-color: rgba(56, 189, 248, 0.5);
+      color: #f8fafc; align-self: flex-end; max-width: 90%;
+    }
+    .msg-meta {
+      font-size: 10px; color: var(--muted); margin-bottom: 3px;
+      display: flex; justify-content: space-between; gap: 8px;
+    }
+    .msg-bub code {
+      background: rgba(15, 23, 42, 0.75); padding: 1px 4px; border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: #7dd3fc;
+    }
+
+    .quick-chips {
+      flex: 0 0 auto; display: flex; gap: 5px;
+      padding: 4px 8px; overflow-x: auto; scrollbar-width: none;
+      border-top: 1px solid rgba(42, 57, 87, 0.6);
+      touch-action: pan-x;
+    }
+    .quick-chips::-webkit-scrollbar { display: none; }
+    .q-chip {
+      flex: 0 0 auto; padding: 4px 8px; border-radius: 999px;
+      border: 1px solid var(--border); background: #151f32;
+      color: #cbd5e1; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .q-chip:hover { border-color: var(--accent); color: #fff; }
+
+    #assistantForm {
+      flex: 0 0 auto; display: flex; gap: 5px; padding: 6px 8px;
+      background: #0d1320; border-top: 1px solid var(--border);
+    }
+    #assistantInput {
+      flex: 1 1 auto; min-width: 0;
+      padding: 8px 10px; border-radius: 9px;
+      border: 1px solid var(--border); background: #090e18;
+      color: #fff; font-size: 13px; outline: none;
+    }
+    #assistantInput:focus { border-color: var(--accent); }
+
+    /* TAB 2: Mobile-Friendly Assembly, Component & Body Navigator */
+    .asm-toolbar {
+      flex: 0 0 auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px;
+      background: #0d1422; border-bottom: 1px solid var(--border);
+    }
+    .asm-search-row { display: flex; gap: 5px; }
+    #asmSearch {
+      flex: 1; padding: 6px 9px; border-radius: 8px;
+      border: 1px solid var(--border); background: #090e18;
+      color: #fff; font-size: 12.5px; outline: none;
+    }
+    .asm-global-btns { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+    .asm-global-btns::-webkit-scrollbar { display: none; }
+
+    #asmScroll {
+      flex: 1 1 auto; min-height: 0;
+      overflow-y: auto; touch-action: pan-y;
+      padding: 7px 8px 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .asm-sec-hdr {
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.05em;
+      text-transform: uppercase; color: #7dd3fc;
+      padding: 2px 3px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .asm-card {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 7px 8px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+    }
+    .asm-card.is-isolated { border-color: var(--accent); background: rgba(56, 189, 248, 0.11); }
+    .asm-card.is-ghost { border-color: rgba(167, 139, 250, 0.65); }
+    .asm-card.is-hidden { opacity: 0.52; }
+    .asm-info {
+      flex: 1 1 auto; min-width: 0; cursor: pointer;
+    }
+    .asm-title {
+      font-size: 12.5px; font-weight: 700; color: var(--fg);
+      display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+    }
+    .asm-sub {
+      font-size: 10.5px; color: var(--muted); margin-top: 2px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .tag-pill {
+      font-size: 9.5px; font-weight: 700; padding: 1px 5px; border-radius: 999px;
+      background: #253451; color: #cbd5e1;
+    }
+    .tag-pill.iso { background: rgba(56, 189, 248, 0.25); color: #7dd3fc; }
+    .tag-pill.xray { background: rgba(167, 139, 250, 0.25); color: #ddd6fe; }
+    .asm-actions { display: flex; gap: 4px; flex-shrink: 0; }
+    .act-icon {
+      width: 34px; height: 34px; border-radius: 8px;
+      border: 1px solid var(--border); background: #111929;
+      color: var(--fg); font-size: 13px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .act-icon.on-iso { background: var(--accent-bg); border-color: var(--accent); color: #7dd3fc; }
+    .act-icon.on-ghost { background: rgba(167, 139, 250, 0.24); border-color: var(--ghost); color: #e9d5ff; }
+    .act-icon.on-hide { background: rgba(239, 68, 68, 0.18); border-color: #ef4444; color: #fca5a5; }
+
+    .param-row {
+      display: flex; align-items: center; gap: 5px;
+      padding: 6px 8px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+    }
+    .param-name {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; font-weight: 700; color: #bae6fd; min-width: 78px;
+    }
+    .param-inp {
+      flex: 1; min-width: 60px; padding: 5px 7px; border-radius: 7px;
+      border: 1px solid var(--border); background: #090e18;
+      color: #fff; font-size: 12px; font-family: ui-monospace, monospace;
+    }
+
+    /* TAB 3: Cross-Device Sync & Settings */
+    #syncBody {
+      overflow-y: auto; touch-action: pan-y;
+      padding: 10px; gap: 10px;
+    }
+    .sync-box {
+      padding: 10px; border-radius: 11px;
+      background: var(--surface); border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .sync-box h4 { margin: 0; font-size: 12.5px; color: #bae6fd; }
+    .sync-box p { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.38; }
+    .sync-inp {
+      width: 100%; padding: 7px 9px; border-radius: 8px;
+      border: 1px solid var(--border); background: #090e18;
+      color: #fff; font-size: 12px; outline: none;
+    }
+
+    /* Google Drive Default File Browser Modal */
+    #driveModal {
+      position: fixed; inset: 0; z-index: 8000;
+      background: rgba(5, 9, 17, 0.78); backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center; padding: 12px;
+    }
+    .drive-dialog {
+      width: min(520px, 96vw); max-height: 86dvh;
+      background: #101827; border: 1px solid var(--border); border-radius: 16px;
+      display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.65);
+    }
+    .drive-hdr {
+      padding: 11px 13px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: #0c121f;
+    }
+    .drive-tabs {
+      display: flex; gap: 6px; padding: 8px 12px;
+      border-bottom: 1px solid var(--border); background: #0e1524;
+    }
+    .drive-list {
+      flex: 1 1 auto; overflow-y: auto; touch-action: pan-y;
+      padding: 10px 12px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .drive-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 10px; border-radius: 11px;
+      background: var(--surface); border: 1px solid var(--border);
+    }
+    .drive-row.active-file { border-color: var(--ok); background: rgba(34, 197, 94, 0.10); }
+
+    /* Boot Overlay */
     #bootOverlay {
       position: fixed; inset: 0; z-index: 9000;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -58,218 +366,280 @@
     }
     #bootOverlay.done { opacity: 0; pointer-events: none; }
     .boot-card {
-      width: min(380px, 90vw);
-      background: rgba(19, 27, 44, 0.94);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 24px 20px;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+      width: min(380px, 90vw); background: rgba(19, 27, 44, 0.94);
+      border: 1px solid var(--border); border-radius: 18px;
+      padding: 22px 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.55);
     }
-    .boot-logo { width: 52px; height: 52px; margin-bottom: 10px; }
-    .boot-title { font-size: 17px; font-weight: 800; margin-bottom: 4px; }
-    .boot-sub { font-size: 12.5px; color: var(--muted); margin-bottom: 16px; line-height: 1.4; }
+    .boot-logo { width: 48px; height: 48px; margin-bottom: 8px; }
+    .boot-title { font-size: 16.5px; font-weight: 800; margin-bottom: 4px; }
+    .boot-sub { font-size: 12px; color: var(--muted); margin-bottom: 14px; line-height: 1.4; }
     .prog-track {
       width: 100%; height: 8px; border-radius: 999px;
       background: #0b101b; border: 1px solid #24314a; overflow: hidden;
     }
     .prog-fill {
       height: 100%; width: 4%;
-      background: linear-gradient(90deg, #0284c7, #38bdf8, #818cf8);
+      background: linear-gradient(90deg, #0284c7, #38bdf8, #22c55e);
       border-radius: 999px; transition: width 0.15s ease;
     }
     .prog-meta {
-      margin-top: 9px; font-size: 11.5px; color: #bae6fd;
+      margin-top: 8px; font-size: 11px; color: #bae6fd;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
-
-    /* Floating Status + UI Magnifier Reset Pill */
-    #hudTopRight {
-      position: fixed; top: max(6px, env(safe-area-inset-top)); right: 6px;
-      z-index: 500; display: flex; gap: 5px; align-items: center; pointer-events: auto;
-    }
-    .hud-pill {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 4px 9px; border-radius: 999px;
-      background: rgba(14, 19, 29, 0.88); backdrop-filter: blur(8px);
-      border: 1px solid var(--border); color: var(--fg);
-      font-size: 11px; font-weight: 600; cursor: pointer;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.35);
-    }
-    .hud-pill.warn { border-color: #f59e0b; color: #fde68a; }
-    .dot-ok { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-    .hidden { display: none !important; }
-
-    /* Bottom Mobile CAD Thumb Dock — Sized so ALL primary zoom/orbit controls fit 390px without scrolling! */
-    #mobileDock {
-      position: fixed; left: 0; right: 0; bottom: 0;
-      height: var(--dock-h, 84px); z-index: 600;
-      background: var(--bar); backdrop-filter: blur(12px);
-      border-top: 1px solid var(--border);
-      display: flex; flex-direction: column; justify-content: center;
-      padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
-      gap: 5px; user-select: none;
-    }
-    body.dock-minimized #mobileDock { display: none; }
-    #restoreDockBtn {
-      position: fixed; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));
-      z-index: 650;
-    }
-    .dock-row {
-      display: flex; align-items: center; gap: 4px;
-      overflow-x: auto; scrollbar-width: none; white-space: nowrap;
-    }
-    .dock-row::-webkit-scrollbar { display: none; }
-    .m-btn {
-      flex: 0 0 auto;
-      padding: 6px 8px; border-radius: 8px;
-      border: 1px solid var(--border); background: var(--surface);
-      color: var(--fg); font-size: 11.5px; font-weight: 600;
-      cursor: pointer; display: inline-flex; align-items: center; gap: 3px;
-    }
-    .m-btn.active {
-      background: var(--accent-bg); border-color: var(--accent); color: #7dd3fc;
-    }
-    .m-btn.cta {
-      background: linear-gradient(135deg, #0284c7, #2563eb);
-      border-color: #38bdf8; color: #fff;
-    }
-
-    /* Vibe Prompt & File Drawer */
-    #vibeDrawer {
-      position: fixed; left: 8px; right: 8px;
-      bottom: calc(var(--dock-h, 84px) + 8px);
-      max-width: 540px; margin: 0 auto; z-index: 700;
-      background: rgba(17, 24, 39, 0.98); backdrop-filter: blur(16px);
-      border: 1px solid var(--border); border-radius: 16px;
-      padding: 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.65);
-    }
-    .vibe-hdr {
-      display: flex; justify-content: space-between; align-items: center;
-      margin-bottom: 10px; font-size: 13px; font-weight: 700; color: #bae6fd;
-    }
-    .vibe-chips {
-      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none;
-    }
-    .vibe-form { display: flex; gap: 6px; }
-    .vibe-inp {
-      flex: 1; padding: 9px 11px; border-radius: 10px;
-      border: 1px solid var(--border); background: #0b101b;
-      color: #fff; font-size: 13.5px; outline: none;
-    }
-    .vibe-inp:focus { border-color: var(--accent); }
-    .vibe-status { margin-top: 8px; font-size: 11.5px; color: var(--muted); }
   </style>
 </head>
-<body>
+<body data-panel-size="split">
   <div id="bootOverlay">
     <div class="boot-card">
       <img class="boot-logo" src="loading-logo.svg" alt="SolidCraft" />
       <div class="boot-title">SolidCraft Mobile Studio</div>
-      <div class="boot-sub">24/7 Serverless Rust + WebGPU CAD · Solved Mobile Pinch-Zoom &amp; Orbit</div>
+      <div class="boot-sub">Google Drive Default (<strong>m_dev.sc</strong>) · Persistent Background CAD · Live AI Assistant</div>
       <div class="prog-track"><div id="progFill" class="prog-fill"></div></div>
-      <div id="progMeta" class="prog-meta">Initializing WASM cache…</div>
+      <div id="progMeta" class="prog-meta">Starting persistent CAD workspace…</div>
     </div>
   </div>
 
   <div id="solidcraft_loading" class="hidden" role="status"></div>
 
-  <div id="hudTopRight">
-    <button id="uiZoomReset" class="hud-pill warn hidden" onclick="resetUiMagnifier()">🔍 100% · 1:1</button>
-    <span id="livePill" class="hud-pill"><span class="dot-ok"></span><span id="liveModeTxt">Booting…</span></span>
+  <div id="mainShell">
+    <!-- Top / Left 3D CAD Viewport (Pan, Pinch-Zoom, and Orbit Preserved 100%) -->
+    <div id="viewportPane">
+      <div id="hudTopRight">
+        <button id="uiZoomReset" class="hud-pill warn hidden" onclick="resetUiMagnifier()">🔍 100%</button>
+        <button class="hud-pill" onclick="toggleCompactRibbon()" title="Toggle SolidCraft Desktop Ribbon">📱 Chrome</button>
+        <span id="livePill" class="hud-pill"><span class="dot-ok"></span><span id="liveModeTxt">1F Orbit · 2F Pinch</span></span>
+      </div>
+
+      <div id="appViewport">
+        <div id="canvasStage">
+          <canvas id="solidcraft_canvas"></canvas>
+        </div>
+      </div>
+
+      <div id="touchCamBar">
+        <button class="m-btn active" id="btnModeOrbit" data-tmode="orbit" onclick="setTouchMode('orbit')">🔄 Orbit</button>
+        <button class="m-btn" id="btnModePan" data-tmode="pan" onclick="setTouchMode('pan')">✋ Pan</button>
+        <button class="m-btn" id="btnModePick" data-tmode="pick" onclick="setTouchMode('pick')">👆 Pick</button>
+        <button class="m-btn" id="btnModeMagnify" data-tmode="uizoom" onclick="setTouchMode('uizoom')">🔍 UI</button>
+        <button class="m-btn" id="btnZoomIn" onclick="zoomByFactor(1.42)" title="Zoom In">＋</button>
+        <button class="m-btn" id="btnZoomOut" onclick="zoomByFactor(0.70)" title="Zoom Out">－</button>
+        <button class="m-btn" id="btnFit" onclick="fitAndSyncCamera()">Fit</button>
+        <button class="m-btn" onclick="applyStdView('view.isometric')">Iso</button>
+        <button class="m-btn" onclick="applyStdView('view.top')">Top</button>
+        <button class="m-btn" onclick="execCmd('edit.undo')">↩</button>
+        <button class="m-btn drive-btn" id="btnDriveOpen" onclick="openDriveModal('drive')">☁ Drive</button>
+      </div>
+    </div>
+
+    <!-- Open-by-Default AI Assistant & Mobile Assembly Navigator -->
+    <aside id="studioPanel">
+      <div id="panelHeader">
+        <div class="panel-tabs">
+          <button class="p-tab active" id="tabBtnAssistant" onclick="switchStudioTab('assistant')">
+            🤖 <span class="tab-lbl">Assistant</span>
+          </button>
+          <button class="p-tab" id="tabBtnAssembly" onclick="switchStudioTab('assembly')">
+            🧩 <span class="tab-lbl">Assembly</span> <span id="asmCountBadge" class="badge-cnt">0</span>
+          </button>
+          <button class="p-tab" id="tabBtnSync" onclick="switchStudioTab('sync')">
+            ☁ <span class="tab-lbl">Sync</span>
+          </button>
+        </div>
+        <div class="panel-hdr-right">
+          <button id="activeFileChip" onclick="openDriveModal('drive')" title="Open Google Drive CAD Browser">☁ m_dev.sc ▾</button>
+          <button class="m-btn" id="btnPanelSize" onclick="cyclePanelSize()" title="Expand / Split / Minimize Panel">⤢</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: Functional, Persistent AI CAD Assistant (Visible by Default) -->
+      <div id="assistantBody" class="panel-body">
+        <div id="vaultUnlockBanner" class="sync-box hidden" style="margin:8px; border-color:#f59e0b;">
+          <h4>🔑 Unlock Synced Google Drive Vault (m_dev.sc)</h4>
+          <p>Paste your vault key or tap the SolidCraft Mobile Studio bookmark card in Antigravity once to pair all 8 Google Drive <code>.sc</code> files permanently on this device.</p>
+          <div style="display:flex; gap:5px;">
+            <input id="vaultKeyInput" class="sync-inp" placeholder="Paste vault key…" />
+            <button class="m-btn cta" onclick="saveVaultKeyManual()">Unlock</button>
+          </div>
+        </div>
+
+        <div id="assistantLog"></div>
+
+        <div class="quick-chips">
+          <button class="q-chip" onclick="runAssistantPrompt('Inspect all bodies and parameters')">📊 Inspect 13 bodies</button>
+          <button class="q-chip" onclick="runAssistantPrompt('Ghost Al_3DPrint and Tube_26x24 and zoom to ChargingSledBody')">👻 X-Ray Receiver</button>
+          <button class="q-chip" onclick="runAssistantPrompt('Isolate ChargingSledBody')">🎯 Isolate Sled</button>
+          <button class="q-chip" onclick="runAssistantPrompt('Isolate BoltCamHandle')">🎯 BoltCamHandle</button>
+          <button class="q-chip" onclick="runAssistantPrompt('Set cube_size = 55 mm')">📐 cube_size=55mm</button>
+          <button class="q-chip" onclick="runAssistantPrompt('Show all bodies and clear xray')">👁 Reset All</button>
+        </div>
+
+        <form id="assistantForm" onsubmit="event.preventDefault(); submitAssistantForm();">
+          <button type="button" class="m-btn" id="btnVoiceMic" onclick="toggleVoiceInput()" title="Voice Command">🎙</button>
+          <input id="assistantInput" type="text" placeholder="Ask Assistant: ghost tube, isolate sled, cube_size=55mm, drill 8mm hole…" autocomplete="off" />
+          <button type="submit" class="m-btn cta" id="btnAssistantSend">Send</button>
+        </form>
+      </div>
+
+      <!-- TAB 2: Mobile-Friendly Assembly, Component & Body Navigator -->
+      <div id="assemblyBody" class="panel-body hidden">
+        <div class="asm-toolbar">
+          <div class="asm-search-row">
+            <input id="asmSearch" type="search" placeholder="🔍 Filter components, 13 bodies, params…" oninput="renderAssemblyTree()" />
+            <button class="m-btn" onclick="refreshAssemblyModel(true)" title="Refresh B-Rep Tree">🔄</button>
+          </div>
+          <div class="asm-global-btns">
+            <button class="m-btn" onclick="showAllBodies()">👁 Show All</button>
+            <button class="m-btn" onclick="unisolateAll()">🎯 Unisolate</button>
+            <button class="m-btn" onclick="clearAllGhost()">👻 Solid 100%</button>
+            <button class="m-btn" onclick="fitAndSyncCamera()">🔍 Fit View</button>
+          </div>
+        </div>
+        <div id="asmScroll"></div>
+      </div>
+
+      <!-- TAB 3: Cross-Device Persistence (Phone ↔ Laptop ↔ Antigravity + Gemini Key) -->
+      <div id="syncBody" class="panel-body hidden">
+        <div class="sync-box">
+          <h4>🔄 Cross-Device Assistant &amp; State Sync</h4>
+          <p id="syncStatusLabel">Local OPFS + IndexedDB persistence active. Add a GitHub token (`mikemccrone/m_dev-cad-sync`) or Google Drive OAuth token to live-sync chat &amp; state across Phone, Laptop &amp; Antigravity.</p>
+          <input id="ghSyncTokenInp" class="sync-inp" type="password" placeholder="GitHub Token for mikemccrone/m_dev-cad-sync (optional)" />
+          <input id="geminiKeyInp" class="sync-inp" type="password" placeholder="Gemini API Key for full LLM CAD reasoning (optional)" />
+          <input id="gdriveTokenInp" class="sync-inp" type="password" placeholder="Google Drive OAuth Bearer Token for live Drive push/pull (optional)" />
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="m-btn cta" onclick="saveSyncCredentials()">💾 Save &amp; Sync Now</button>
+            <button class="m-btn" onclick="pullCloudState(true)">⬇ Pull Latest</button>
+            <button class="m-btn drive-btn" onclick="copyPairingLink()">🔗 Copy Phone/Laptop Pairing URL</button>
+          </div>
+        </div>
+        <div class="sync-box">
+          <h4>📱 Android Background Persistence</h4>
+          <p id="bgPersistInfo">WebGL2 low-memory mode + Persistent OPFS storage enabled so minimizing the app preserves your open assembly, camera, and Assistant chat.</p>
+        </div>
+      </div>
+    </aside>
   </div>
 
-  <div id="appViewport">
-    <div id="canvasStage">
-      <canvas id="solidcraft_canvas"></canvas>
+  <!-- Google Drive Default File Browser Modal -->
+  <div id="driveModal" class="hidden" onclick="if(event.target===this) closeDriveModal()">
+    <div class="drive-dialog">
+      <div class="drive-hdr">
+        <div style="font-size:14px; font-weight:800; color:#f8fafc;">☁ Google Drive CAD Files</div>
+        <div style="display:flex; gap:5px;">
+          <button class="m-btn drive-btn" onclick="saveCurrentDesign()">💾 Save m_dev / .SC</button>
+          <button class="m-btn" onclick="closeDriveModal()">✕</button>
+        </div>
+      </div>
+      <div class="drive-tabs">
+        <button class="m-btn active" id="dTabDrive" onclick="switchDriveTab('drive')">☁ My Google Drive (Default)</button>
+        <button class="m-btn" id="dTabLocal" onclick="switchDriveTab('local')">📱 Local Device File</button>
+      </div>
+      <div id="driveTabContent" class="drive-list"></div>
+      <div id="localTabContent" class="drive-list hidden">
+        <div class="sync-box">
+          <h4>📂 Import or Export Local Device File</h4>
+          <p>Google Drive is your default workspace (`m_dev.sc`). Use this tab only when importing/exporting directly to phone/laptop local storage.</p>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="m-btn cta" onclick="document.getElementById('scFilePicker').click()">📂 Browse Local .SC / .STEP / .STL</button>
+            <button class="m-btn" onclick="downloadBinarySc()">⬇ Download .SC File</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
-  <button id="restoreDockBtn" class="hud-pill hidden" onclick="toggleDockMinimized(false)">🛠 Touch Controls</button>
-
-  <section id="vibeDrawer" class="hidden">
-    <div class="vibe-hdr">
-      <span>✨ Vibe CAD &amp; File Open/Save</span>
-      <button class="m-btn" onclick="toggleVibeDrawer(false)">✕ Close</button>
-    </div>
-    <div class="vibe-chips">
-      <button class="m-btn" onclick="triggerOpenFile()">📂 Open .SC / .STEP</button>
-      <button class="m-btn" onclick="downloadScFile()">💾 Save .SC</button>
-      <button class="m-btn" onclick="loadPreset('optics_housing')">📦 Optics Housing</button>
-      <button class="m-btn" onclick="loadPreset('nema17_bracket')">🔩 NEMA-17 Bracket</button>
-      <button class="m-btn" onclick="applyVibeText('Add 20mm center boss 10mm tall with 8mm bore')">+ Boss &amp; Bore</button>
-      <button class="m-btn" onclick="applyVibeText('L=124 mm')">Widen L=124mm</button>
-    </div>
-    <form class="vibe-form" onsubmit="event.preventDefault(); submitVibeInput();">
-      <input id="vibeInput" class="vibe-inp" type="text" placeholder="e.g. Create 110x70x32 mm enclosure with 3mm wall, or L=130 mm…" autocomplete="off" />
-      <button type="submit" class="m-btn cta">Run</button>
-    </form>
-    <div id="vibeStatus" class="vibe-status">Runs in &lt;15 ms on SolidCraft's in-browser Rust B-rep kernel. Tap 📂 Open to load Al_3DPrint.sc from Google Drive!</div>
-  </section>
-
-  <input id="scFilePicker" type="file" accept=".sc,.json,.solidcraft,.step,.stp,.stl,.3mf" class="hidden" onchange="handleFileSelected(event)" />
-
-  <footer id="mobileDock">
-    <!-- Row 1: Fits 100% inside 390px phone screen with zero horizontal scrolling needed! -->
-    <div class="dock-row">
-      <button class="m-btn active" id="btnModeOrbit" data-tmode="orbit" onclick="setTouchMode('orbit')">🔄 Orbit</button>
-      <button class="m-btn" id="btnModePan" data-tmode="pan" onclick="setTouchMode('pan')">✋ Pan</button>
-      <button class="m-btn" id="btnModePick" data-tmode="pick" onclick="setTouchMode('pick')">👆 Pick</button>
-      <button class="m-btn" id="btnModeMagnify" data-tmode="uizoom" onclick="setTouchMode('uizoom')">🔍 UI</button>
-      <button class="m-btn" id="btnZoomIn" onclick="zoomByFactor(1.42)" title="Zoom In">＋</button>
-      <button class="m-btn" id="btnZoomOut" onclick="zoomByFactor(0.70)" title="Zoom Out">－</button>
-      <button class="m-btn" id="btnFit" onclick="fitAndSyncCamera()">Fit</button>
-    </div>
-    <!-- Row 2: Vibe CAD, Open/Save, Standard Views & Quick Keys -->
-    <div class="dock-row">
-      <button class="m-btn cta" onclick="toggleVibeDrawer()">✨ Vibe / Open</button>
-      <button class="m-btn" onclick="applyStdView('view.isometric')">Iso</button>
-      <button class="m-btn" onclick="applyStdView('view.top')">Top</button>
-      <button class="m-btn" onclick="applyStdView('view.front')">Front</button>
-      <button class="m-btn" onclick="execCmd('edit.undo')">↩</button>
-      <button class="m-btn" onclick="execCmd('edit.redo')">↪</button>
-      <button class="m-btn" onclick="sendCanvasKey('Escape')">Esc</button>
-      <button class="m-btn" onclick="sendCanvasKey('Enter')">↵</button>
-      <button class="m-btn" onclick="toggleCompactRibbon()">📱 UI</button>
-      <button class="m-btn" onclick="execCmd('view.browser')">🌳</button>
-      <button class="m-btn" onclick="toggleDockMinimized(true)">⬇</button>
-    </div>
-  </footer>
+  <input id="scFilePicker" type="file" accept=".sc,.json,.solidcraft,.step,.stp,.stl,.3mf" class="hidden" onchange="handleLocalFileSelected(event)" />
 
   <script type="module">
     const WASM_FILENAME = 'solidcraft-web-7fbfae90f8f8f754_bg.wasm';
     const JS_FILENAME = './solidcraft-web-7fbfae90f8f8f754.js';
     const WASM_CACHE_NAME = 'solidcraft-mobile-wasm-v0541';
-    const AUTOSAVE_KEY = 'solidcraft_mobile_autosave_sc_v2';
+    const STATE_STORAGE_KEY = 'solidcraft_studio_state_v3';
+    const VAULT_KEY_STORAGE = 'sc_vault_key_v1';
+    const SYNC_CREDS_STORAGE = 'sc_sync_creds_v1';
+    const SYNC_REPO = 'mikemccrone/m_dev-cad-sync';
+    const DEFAULT_DRIVE_FILE = 'm_dev.sc';
 
-    // Unregister any legacy service worker so index.html updates immediately while WASM stays cached in CacheStorage
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
-    }
+    // 1. Clean legacy v1 autosave so old CloudOpticsHousing never overrides Google Drive m_dev.sc!
+    try { localStorage.removeItem('solidcraft_mobile_autosave_sc_v2'); } catch (_) {}
 
-    // Pre-dismiss usage statistics notice in preferences before WASM boots so mobile viewport starts 100% clear
+    // 2. Android / Mobile Background Stability: Use WebGL2 backend (~60% lower RAM than Dawn WebGPU & resilient to Android surface pause/resume)
+    const IS_MOBILE_OS = /\bAndroid|iPhone|iPad|iPod\b/i.test(navigator.userAgent || '');
     try {
-      const existingPrefs = JSON.parse(localStorage.getItem('solidcraft.prefs') || '{}');
-      if (existingPrefs.usage_statistics === undefined) {
-        existingPrefs.usage_statistics = false;
-        localStorage.setItem('solidcraft.prefs', JSON.stringify(existingPrefs));
+      if (IS_MOBILE_OS && localStorage.getItem('solidcraft.webgl') === null) {
+        localStorage.setItem('solidcraft.webgl', '1');
+      }
+      const prefs = JSON.parse(localStorage.getItem('solidcraft.prefs') || '{}');
+      if (prefs.usage_statistics === undefined) {
+        prefs.usage_statistics = false;
+        localStorage.setItem('solidcraft.prefs', JSON.stringify(prefs));
       }
     } catch (_) {}
 
+    // 3. Register persistent non-reloading PWA Service Worker + Persistent OPFS Quota
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().then((granted) => {
+        const el = document.getElementById('bgPersistInfo');
+        if (el && granted) {
+          el.textContent = '✓ Android Persistent Storage granted + WebGL2 low-memory mode active. Minimizing preserves your session.';
+        }
+      }).catch(() => {});
+    }
+
+    // --- IndexedDB Tiny Key-Value Helper (Survives localStorage clears & pairs Chrome <-> WebAPK) ---
+    function idbOp(mode, fn) {
+      return new Promise((resolve) => {
+        try {
+          const req = indexedDB.open('solidcraft_studio_idb_v1', 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv');
+          };
+          req.onsuccess = () => {
+            const tx = req.result.transaction('kv', mode);
+            const st = tx.objectStore('kv');
+            fn(st, resolve);
+          };
+          req.onerror = () => resolve(null);
+        } catch (_) { resolve(null); }
+      });
+    }
+    const idbGet = (k) => idbOp('readonly', (st, res) => { const r = st.get(k); r.onsuccess = () => res(r.result ?? null); r.onerror = () => res(null); });
+    const idbSet = (k, v) => idbOp('readwrite', (st, res) => { st.put(v, k); res(true); });
+
+    // --- State Variables ---
     let scApi = null;
-    let touchMode = 'orbit'; // 'orbit' | 'pan' | 'pick' | 'uizoom'
+    let touchMode = 'orbit';
     let uiScale = 1.0, uiTx = 0, uiTy = 0;
     let compactRibbon = window.innerWidth < 900;
-    let activeDesignName = 'CloudOpticsHousing';
+    let activeDriveFile = DEFAULT_DRIVE_FILE;
+    let vaultKeyB64 = '';
+    let driveCatalog = [];
+    let liveDriveFiles = [];
+    let syncTimer = null;
+    let ghLastSha = '';
+    const DEVICE_NAME = IS_MOBILE_OS ? 'phone' : (window.innerWidth < 900 ? 'mobile' : 'laptop');
 
-    // Exact tracked 3D camera state (populated by view.isometric / view.apply — 100% deterministic!)
     let liveCam = {
-      target: [0, 0, 14],
+      target: [20, -10, 185],
       yaw: -0.7853981633974483,
       pitch: 0.6154797086703874,
-      distance: 190.0,
+      distance: 420.0,
       fov: 0.0,
       roll: 0.0,
     };
+
+    let assemblyState = {
+      components: [],
+      bodies: [],
+      params: [],
+      isolated: [],
+      hidden: [],
+      ghosted: {}, // bodyName -> percent (e.g. 25)
+    };
+
+    let assistantMessages = [];
 
     const progFill = document.getElementById('progFill');
     const progMeta = document.getElementById('progMeta');
@@ -280,12 +650,279 @@
       progMeta.textContent = label;
     }
 
+    // --- Vault Key & AES-256-GCM Decryption for Google Drive .SC Files ---
+    function b64UrlToBytes(b64u) {
+      const norm = b64u.trim().replace(/-/g, '+').replace(/_/g, '/');
+      const pad = norm + '='.repeat((4 - (norm.length % 4)) % 4);
+      const bin = atob(pad);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    async function importAesKey(b64u) {
+      const raw = b64UrlToBytes(b64u);
+      return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['decrypt', 'encrypt']);
+    }
+
+    async function decryptVaultUrl(relUrl) {
+      if (!vaultKeyB64) throw new Error('Vault key not configured');
+      const key = await importAesKey(vaultKeyB64);
+      const resp = await nativeFetch(relUrl);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${relUrl}`);
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      const iv = buf.slice(0, 12);
+      const ct = buf.slice(12);
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+      return new Uint8Array(plain);
+    }
+
+    async function resolveStartupCredentials() {
+      const q = new URLSearchParams(location.search);
+      const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+      const urlVk = q.get('vk') || h.get('vk') || '';
+      const urlGh = q.get('gh') || h.get('gh') || '';
+      const urlGem = q.get('gem') || h.get('gem') || '';
+
+      if (urlVk) {
+        vaultKeyB64 = urlVk.trim();
+        try { localStorage.setItem(VAULT_KEY_STORAGE, vaultKeyB64); } catch (_) {}
+        await idbSet(VAULT_KEY_STORAGE, vaultKeyB64);
+      } else {
+        vaultKeyB64 = (localStorage.getItem(VAULT_KEY_STORAGE) || (await idbGet(VAULT_KEY_STORAGE)) || '').trim();
+      }
+
+      if (urlGh || urlGem) {
+        const creds = loadSyncCreds();
+        if (urlGh) creds.ghToken = urlGh.trim();
+        if (urlGem) creds.geminiKey = urlGem.trim();
+        localStorage.setItem(SYNC_CREDS_STORAGE, JSON.stringify(creds));
+      }
+
+      if (urlVk || urlGh || urlGem) {
+        try { history.replaceState(null, '', location.pathname); } catch (_) {}
+      }
+
+      const creds = loadSyncCreds();
+      document.getElementById('ghSyncTokenInp').value = creds.ghToken || '';
+      document.getElementById('geminiKeyInp').value = creds.geminiKey || '';
+      document.getElementById('gdriveTokenInp').value = creds.gdriveToken || '';
+    }
+
+    function loadSyncCreds() {
+      try { return JSON.parse(localStorage.getItem(SYNC_CREDS_STORAGE) || '{}'); } catch (_) { return {}; }
+    }
+
+    window.saveVaultKeyManual = async function() {
+      const v = document.getElementById('vaultKeyInput').value.trim();
+      if (!v) return;
+      vaultKeyB64 = v;
+      try { localStorage.setItem(VAULT_KEY_STORAGE, v); } catch (_) {}
+      await idbSet(VAULT_KEY_STORAGE, v);
+      document.getElementById('vaultUnlockBanner').classList.add('hidden');
+      await hydrateCatalogAndOpenDefault(true);
+    };
+
+    // --- OPFS Native Binary .SC Storage (`navigator.storage.getDirectory()` -> `sc/<name>.sc` -> `/opfs/<name>.sc`) ---
+    async function getOpfsScDir() {
+      if (!navigator.storage || !navigator.storage.getDirectory) return null;
+      const root = await navigator.storage.getDirectory();
+      return root.getDirectoryHandle('sc', { create: true });
+    }
+
+    async function readOpfsFileBytes(fileName) {
+      try {
+        const dir = await getOpfsScDir();
+        if (!dir) return null;
+        const fh = await dir.getFileHandle(fileName, { create: false });
+        const f = await fh.getFile();
+        if (f && f.size > 512) return new Uint8Array(await f.arrayBuffer());
+      } catch (_) {}
+      return null;
+    }
+
+    async function writeOpfsFileBytes(fileName, uint8Bytes) {
+      const dir = await getOpfsScDir();
+      if (!dir) return false;
+      const fh = await dir.getFileHandle(fileName, { create: true });
+      if (fh.createWritable) {
+        const w = await fh.createWritable();
+        await w.write(uint8Bytes);
+        await w.close();
+        return true;
+      }
+      return false;
+    }
+
+    async function dropBinaryFileOntoCanvas(fileName, uint8Bytes) {
+      const c = document.getElementById('solidcraft_canvas');
+      if (!c) return;
+      const file = new File([uint8Bytes], fileName, { type: 'application/octet-stream' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      c.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      c.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      c.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }
+
+    async function openBinaryScBytes(fileName, uint8Bytes, { restoreCam = null } = {}) {
+      if (!scApi) return false;
+      activeDriveFile = fileName;
+      updateActiveFileBadge();
+
+      let opened = false;
+      try {
+        const wrote = await writeOpfsFileBytes(fileName, uint8Bytes);
+        if (wrote) {
+          await scApi.execute('doc.open', { path: `/opfs/${fileName}` });
+          opened = true;
+        }
+      } catch (_) {}
+
+      await refreshAssemblyModel();
+
+      if (!opened || assemblyState.bodies.length === 0) {
+        await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
+        for (let i = 0; i < 20; i++) {
+          await new Promise(r => setTimeout(r, 140));
+          await refreshAssemblyModel();
+          if (assemblyState.bodies.length > 0) break;
+        }
+      }
+
+      if (restoreCam && Array.isArray(restoreCam.target)) {
+        await commitCamera(restoreCam);
+      } else {
+        const isoRes = await scApi.execute('view.isometric', {}).catch(() => null);
+        if (isoRes && isoRes.camera) liveCam = { ...liveCam, ...isoRes.camera };
+        await window.fitAndSyncCamera();
+      }
+      checkpointWorkspaceState();
+      return assemblyState.bodies.length > 0;
+    }
+
+    window.openDriveEntry = async function(fileName, forceFresh = false) {
+      const entry = driveCatalog.find(f => f.name === fileName) || liveDriveFiles.find(f => f.name === fileName);
+      if (!entry) return;
+      closeDriveModal();
+      appendAssistantMsg('assistant', `Opening **${entry.name}** from Google Drive…`, 'system', false);
+
+      try {
+        let bytes = !forceFresh ? await readOpfsFileBytes(entry.name) : null;
+        const creds = loadSyncCreds();
+        if (!bytes && creds.gdriveToken && entry.drive_id && !entry.drive_id.startsWith('drive-')) {
+          const r = await nativeFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(entry.drive_id)}?alt=media`, {
+            headers: { Authorization: `Bearer ${creds.gdriveToken}` },
+          });
+          if (r.ok) bytes = new Uint8Array(await r.arrayBuffer());
+        }
+        if (!bytes && entry.enc_file) {
+          bytes = await decryptVaultUrl(`./${entry.enc_file}`);
+        }
+        if (!bytes) throw new Error(`Could not fetch ${entry.name}`);
+
+        assemblyState.isolated = [];
+        assemblyState.hidden = [];
+        assemblyState.ghosted = {};
+        await openBinaryScBytes(entry.name, bytes);
+        appendAssistantMsg(
+          'assistant',
+          `✓ Loaded **${entry.name}** from Google Drive (${assemblyState.bodies.length} bodies, ${assemblyState.params.length} user parameters).`,
+          'studio'
+        );
+      } catch (err) {
+        appendAssistantMsg('assistant', `Could not open **${fileName}**: ${err.message || err}`, 'studio');
+      }
+    };
+
+    async function hydrateCatalogAndOpenDefault(forceFresh = false) {
+      const saved = loadLocalWorkspaceState();
+      const targetName = saved?.activeDriveFile || DEFAULT_DRIVE_FILE;
+
+      if (!vaultKeyB64) {
+        // Check if m_dev.sc was already persisted in OPFS earlier
+        const cachedOpfs = await readOpfsFileBytes(targetName);
+        if (cachedOpfs) {
+          await openBinaryScBytes(targetName, cachedOpfs, { restoreCam: saved?.liveCam || null });
+          return;
+        }
+        document.getElementById('vaultUnlockBanner').classList.remove('hidden');
+        if (!assistantMessages.length) {
+          appendAssistantMsg(
+            'assistant',
+            'Welcome to **SolidCraft Mobile Studio**! Tap the **SolidCraft Mobile Studio** card in Antigravity once (or paste your vault key above) to auto-open **m_dev.sc** from your Google Drive.',
+            'studio',
+            false
+          );
+        }
+        return;
+      }
+
+      document.getElementById('vaultUnlockBanner').classList.add('hidden');
+      try {
+        const catBytes = await decryptVaultUrl('./drive_vault/catalog.enc');
+        const catJson = JSON.parse(new TextDecoder().decode(catBytes));
+        driveCatalog = catJson.files || [];
+      } catch (e) {
+        console.warn('Catalog decrypt warning:', e);
+      }
+
+      // Seed assistant messages if none stored locally yet
+      if (!assistantMessages.length) {
+        try {
+          const seedBytes = await decryptVaultUrl('./drive_vault/assistant_seed.enc');
+          const seedJson = JSON.parse(new TextDecoder().decode(seedBytes));
+          if (Array.isArray(seedJson.messages) && seedJson.messages.length) {
+            assistantMessages = seedJson.messages;
+            renderAssistantLog();
+          }
+        } catch (_) {}
+      }
+
+      // Pre-hydrate m_dev.sc (or last active Google Drive file) into OPFS and open immediately!
+      const entry = driveCatalog.find(f => f.name === targetName) || driveCatalog.find(f => f.is_default) || driveCatalog[0];
+      if (entry) {
+        let bytes = !forceFresh ? await readOpfsFileBytes(entry.name) : null;
+        if (!bytes) {
+          setProgress(97, `Opening ${entry.name} from Google Drive…`);
+          bytes = await decryptVaultUrl(`./${entry.enc_file}`);
+        }
+        const sameFileAsSaved = saved && saved.activeDriveFile === entry.name;
+        await openBinaryScBytes(entry.name, bytes, { restoreCam: sameFileAsSaved ? saved.liveCam : null });
+
+        // Restore saved visibility / ghost state if resuming same file
+        if (sameFileAsSaved) {
+          await restoreSavedVisibilityState(saved);
+        }
+      }
+
+      // Quietly pre-stage remaining compact Google Drive .sc files into OPFS sc/ for instant offline switching
+      setTimeout(async () => {
+        for (const f of driveCatalog) {
+          if (f.name === targetName || (f.size_bytes && f.size_bytes > 4_000_000)) continue;
+          try {
+            const exists = await readOpfsFileBytes(f.name);
+            if (!exists && f.enc_file) {
+              const b = await decryptVaultUrl(`./${f.enc_file}`);
+              await writeOpfsFileBytes(f.name, b);
+            }
+          } catch (_) {}
+        }
+      }, 2200);
+    }
+
+    function updateActiveFileBadge() {
+      const chip = document.getElementById('activeFileChip');
+      if (chip) chip.textContent = `☁ ${activeDriveFile} ▾`;
+    }
+
+    // --- Deterministic 3D Camera Engine (Preserves Solved Mobile Pan, Pinch-Zoom & Orbit 100%) ---
     function buildCleanCamera(cam, overrides = {}) {
       return {
         target: overrides.target || cam.target || [0, 0, 0],
         yaw: typeof overrides.yaw === 'number' ? overrides.yaw : (cam.yaw ?? -0.7854),
         pitch: typeof overrides.pitch === 'number' ? overrides.pitch : (cam.pitch ?? 0.6155),
-        distance: typeof overrides.distance === 'number' ? overrides.distance : (cam.distance ?? 190),
+        distance: typeof overrides.distance === 'number' ? overrides.distance : (cam.distance ?? 240),
         fov: typeof cam.fov === 'number' ? cam.fov : 0,
         roll: typeof cam.roll === 'number' ? cam.roll : 0,
       };
@@ -306,136 +943,66 @@
       try {
         const res = await scApi.execute(viewCmd, {});
         if (res && res.camera) liveCam = { ...liveCam, ...res.camera };
+        await window.fitAndSyncCamera();
       } catch (_) {}
     };
+
+    function computeUnionBbox(bodyList) {
+      let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+      let found = false;
+      for (const b of bodyList) {
+        if (!b || !b.bbox || !Array.isArray(b.bbox.min) || !Array.isArray(b.bbox.max)) continue;
+        found = true;
+        for (let k = 0; k < 3; k++) {
+          mn[k] = Math.min(mn[k], b.bbox.min[k]);
+          mx[k] = Math.max(mx[k], b.bbox.max[k]);
+        }
+      }
+      if (!found) return null;
+      const center = [0.5 * (mn[0] + mx[0]), 0.5 * (mn[1] + mx[1]), 0.5 * (mn[2] + mx[2])];
+      const dims = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+      const diag = Math.hypot(dims[0], dims[1], dims[2]);
+      return { min: mn, max: mx, center, dims, diag };
+    }
+
+    async function flyCameraToBbox(box) {
+      if (!box) return;
+      const vp = document.getElementById('appViewport');
+      const vpW = Math.max(200, vp?.clientWidth || window.innerWidth);
+      const vpH = Math.max(180, vp?.clientHeight || (window.innerHeight * 0.52));
+      const aspect = Math.max(0.42, vpW / vpH);
+      const dist = Math.max(24, (Math.max(12, box.diag) * 1.28) / Math.min(1.0, aspect));
+      await commitCamera({ ...liveCam, target: box.center, distance: dist });
+    }
 
     window.fitAndSyncCamera = async function() {
       if (!scApi) return;
-      try {
-        await scApi.execute('view.fit', {});
-        // Estimate fitted distance from bounding box while preserving current yaw/pitch!
-        const info = await scApi.inspect({ measure: true });
-        const bodies = info?.measure?.bodies || [];
-        if (bodies.length && bodies[0].bbox) {
-          let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-          bodies.forEach(b => {
-            if (!b.bbox) return;
-            for (let k = 0; k < 3; k++) {
-              mn[k] = Math.min(mn[k], b.bbox.min[k]);
-              mx[k] = Math.max(mx[k], b.bbox.max[k]);
-            }
-          });
-          if (isFinite(mn[0])) {
-            const cx = 0.5 * (mn[0] + mx[0]), cy = 0.5 * (mn[1] + mx[1]), cz = 0.5 * (mn[2] + mx[2]);
-            const diag = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
-            const aspect = Math.max(0.45, window.innerWidth / Math.max(240, window.innerHeight - 84));
-            const dist = Math.max(20, (diag * 1.35) / Math.min(1.0, aspect));
-            await commitCamera({ ...liveCam, target: [cx, cy, cz], distance: dist });
-          }
-        }
-      } catch (_) {}
+      await refreshAssemblyModel();
+      const visBodies = assemblyState.bodies.filter(b => b.visible !== false);
+      const pool = visBodies.length ? visBodies : assemblyState.bodies;
+      // When all 13 bodies of m_dev.sc are visible, frame the main receiver cluster cleanly while keeping barrel in context
+      const box = computeUnionBbox(pool);
+      if (box) {
+        await flyCameraToBbox(box);
+      } else {
+        try { await scApi.execute('view.fit', {}); } catch (_) {}
+      }
     };
 
-    // Exact 60 FPS Camera Zoom (works identically from 2-finger pinch AND ＋/－ buttons!)
     window.zoomByFactor = async function(factor) {
       const safeFactor = Math.max(0.2, Math.min(5.0, factor));
-      const nextDist = Math.max(2.0, Math.min(80000, (liveCam.distance || 190) / safeFactor));
+      const nextDist = Math.max(2.0, Math.min(80000, (liveCam.distance || 240) / safeFactor));
       await commitCamera({ ...liveCam, distance: nextDist });
       return liveCam.distance;
     };
     window.__solidcraftMobilePinch = window.zoomByFactor;
 
-    // Intercept fetch requests for the 181MB .wasm so worker & main thread share our decompressed CacheStorage entry!
-    let cachedWasmBytes = null;
-    const nativeFetch = window.fetch.bind(window);
-    window.fetch = async function(...args) {
-      const urlStr = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
-      if (urlStr.endsWith(WASM_FILENAME)) {
-        if (cachedWasmBytes) {
-          return new Response(cachedWasmBytes.slice(0), { headers: { 'Content-Type': 'application/wasm' } });
-        }
-        try {
-          const cache = await caches.open(WASM_CACHE_NAME);
-          const hit = await cache.match(WASM_FILENAME);
-          if (hit) return hit;
-        } catch (_) {}
-      }
-      return nativeFetch(...args);
-    };
-
-    async function loadWasmBytesWithCache() {
-      try {
-        if ('caches' in window) {
-          const cache = await caches.open(WASM_CACHE_NAME);
-          const hit = await cache.match(WASM_FILENAME);
-          if (hit) {
-            setProgress(92, 'Loading cached SolidCraft engine from device…');
-            const buf = await hit.arrayBuffer();
-            if (buf && buf.byteLength > 100_000_000) {
-              cachedWasmBytes = buf;
-              return buf;
-            }
-          }
-        }
-      } catch (_) {}
-
-      const mf = await nativeFetch('./wasm/manifest.json').then(r => r.json());
-      const totalBytes = mf.compressed_bytes || 67000000;
-      const loadedPerPart = new Array(mf.parts.length).fill(0);
-
-      const updateDl = () => {
-        const sum = loadedPerPart.reduce((a, b) => a + b, 0);
-        const pct = Math.min(82, Math.round((sum / totalBytes) * 82));
-        setProgress(pct, `Downloading CAD Engine: ${(sum / 1048576).toFixed(1)} / ${(totalBytes / 1048576).toFixed(1)} MB (cached offline after 1st run)`);
-      };
-
-      const chunks = await Promise.all(mf.parts.map(async (part, idx) => {
-        const resp = await nativeFetch(`./${part.file}`);
-        if (!resp.ok) throw new Error(`Chunk ${part.file} HTTP ${resp.status}`);
-        if (!resp.body) {
-          const ab = await resp.arrayBuffer();
-          loadedPerPart[idx] = ab.byteLength;
-          updateDl();
-          return new Uint8Array(ab);
-        }
-        const reader = resp.body.getReader();
-        const pieces = [];
-        let len = 0;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          pieces.push(value);
-          len += value.byteLength;
-          loadedPerPart[idx] = len;
-          updateDl();
-        }
-        const out = new Uint8Array(len);
-        let off = 0;
-        for (const p of pieces) { out.set(p, off); off += p.byteLength; }
-        return out;
-      }));
-
-      setProgress(88, 'Decompressing 181 MB Rust B-Rep Kernel…');
-      const gzBlob = new Blob(chunks, { type: 'application/gzip' });
-      const decompressedStream = gzBlob.stream().pipeThrough(new DecompressionStream('gzip'));
-      const wasmBuf = await new Response(decompressedStream).arrayBuffer();
-      cachedWasmBytes = wasmBuf;
-
-      try {
-        if ('caches' in window) {
-          const cache = await caches.open(WASM_CACHE_NAME);
-          await cache.put(WASM_FILENAME, new Response(wasmBuf.slice(0), { headers: { 'Content-Type': 'application/wasm' } }));
-        }
-      } catch (_) {}
-      return wasmBuf;
-    }
-
     function updateStatusPill() {
       const labels = {
-        orbit: '1F Orbit · 2F Pinch/Pan',
+        orbit: '1F Orbit · 2F Pinch',
         pan: '1F Pan · 2F Pinch',
-        pick: '1F Pick/UI · 2F Pinch/Pan',
-        uizoom: '2F Magnify UI · 1F Tap',
+        pick: '1F Pick · 2F Pinch',
+        uizoom: '2F Magnify UI',
       };
       liveModeTxt.textContent = labels[touchMode] || 'Ready';
     }
@@ -454,35 +1021,17 @@
 
     window.execCmd = async function(cmd, params = {}) {
       if (!scApi) return;
-      try { await scApi.execute(cmd, params); } catch (_) {}
+      try {
+        await scApi.execute(cmd, params);
+        await refreshAssemblyModel(true);
+      } catch (_) {}
     };
 
     window.toggleCompactRibbon = async function() {
       compactRibbon = !compactRibbon;
-      await execCmd('view.ribbon_tabs_only', { on: compactRibbon });
-    };
-
-    window.toggleDockMinimized = function(min) {
-      document.body.classList.toggle('dock-minimized', !!min);
-      document.getElementById('restoreDockBtn').classList.toggle('hidden', !min);
-      if (min) toggleVibeDrawer(false);
+      if (!scApi) return;
+      try { await scApi.execute('view.ribbon_tabs_only', { on: compactRibbon }); } catch (_) {}
       window.dispatchEvent(new Event('resize'));
-    };
-
-    window.toggleVibeDrawer = function(force) {
-      const el = document.getElementById('vibeDrawer');
-      const show = typeof force === 'boolean' ? force : el.classList.contains('hidden');
-      el.classList.toggle('hidden', !show);
-      if (show) document.getElementById('vibeInput').focus();
-    };
-
-    window.sendCanvasKey = function(key) {
-      const c = document.getElementById('solidcraft_canvas');
-      if (!c) return;
-      c.focus();
-      const opts = { key, code: key, bubbles: true, cancelable: true };
-      c.dispatchEvent(new KeyboardEvent('keydown', opts));
-      c.dispatchEvent(new KeyboardEvent('keyup', opts));
     };
 
     function applyUiTransform() {
@@ -497,7 +1046,7 @@
         uiTx = Math.min(0, Math.max(vp.width * (1 - uiScale), uiTx));
         uiTy = Math.min(0, Math.max(vp.height * (1 - uiScale), uiTy));
         stage.style.transform = `translate(${uiTx}px, ${uiTy}px) scale(${uiScale})`;
-        btn.textContent = `🔍 ${Math.round(uiScale * 100)}% · 1:1`;
+        btn.textContent = `🔍 ${Math.round(uiScale * 100)}%`;
         btn.classList.remove('hidden');
       }
     }
@@ -507,7 +1056,7 @@
       applyUiTransform();
     };
 
-    // --- Solved Mobile Multi-Touch 2-Finger Pinch-Zoom + 2-Finger Pan + 1-Finger Orbit Engine ---
+    // --- Solved Mobile Multi-Touch Gestures (Strictly Scoped to #appViewport) ---
     function bindMobileGestures() {
       const vp = document.getElementById('appViewport');
       let pinchActive = false;
@@ -515,8 +1064,6 @@
       let startMid = { x: 0, y: 0 };
       let pinchBaseCam = null;
       let baseUiScale = 1.0, baseUiTx = 0, baseUiTy = 0;
-
-      // 1-finger tracking (only intercepts in central 3D viewport when dragged > 7px so Ribbon/UI taps stay 100% native!)
       let oneFinger = null;
       let rafQueued = false;
       let pendingCam = null;
@@ -536,9 +1083,8 @@
       }
 
       function panTargetByPixels(cam, dxPx, dyPx, distOverride) {
-        const vpH = Math.max(240, vp.clientHeight);
-        const dist = distOverride ?? cam.distance ?? 190;
-        // In SolidCraft orthographic (fov=0), distance scales world height directly (~0.85 * dist / vpH)
+        const vpH = Math.max(180, vp.clientHeight);
+        const dist = distOverride ?? cam.distance ?? 240;
         const mmPerPx = (cam.fov && cam.fov > 0.05)
           ? (2 * dist * Math.tan(cam.fov * 0.5)) / vpH
           : (dist * 0.85) / vpH;
@@ -579,8 +1125,7 @@
           const t = ev.touches[0];
           const rect = vp.getBoundingClientRect();
           const relY = t.clientY - rect.top;
-          // Leave top 84px (Ribbon/tabs) and bottom 82px (Timeline/nav) 100% native!
-          if (relY > 84 && relY < rect.height - 82) {
+          if (relY > 56 && relY < rect.height - 36) {
             oneFinger = {
               startX: t.clientX,
               startY: t.clientY,
@@ -652,220 +1197,1169 @@
             pinchBaseCam = null;
           }
         }
-        if (ev.touches.length === 0) {
-          oneFinger = null;
-        }
+        if (ev.touches.length === 0) oneFinger = null;
       };
       vp.addEventListener('touchend', endTouch, { capture: true, passive: false });
       vp.addEventListener('touchcancel', endTouch, { capture: true, passive: false });
     }
 
-    // --- Built-In Parametric Presets, Vibe Compiler & File Import/Export ---
-    const PRESETS = {
-      optics_housing: {
-        name: 'CloudOpticsHousing',
-        commands: [
-          { command: 'parameters.add', params: { name: 'L', expression: '96 mm' } },
-          { command: 'parameters.add', params: { name: 'W', expression: '64 mm' } },
-          { command: 'parameters.add', params: { name: 'H', expression: '28 mm' } },
-          { command: 'parameters.add', params: { name: 'wall', expression: '3 mm' } },
-          { command: 'parameters.add', params: { name: 'corner_r', expression: '6 mm' } },
-          { command: 'sketch.create', params: { plane: 'XY', name: 'OuterSketch' } },
-          { command: 'sketch.draw.dimensioned', params: { command: 'sketch.rectangle.center', params: { center: [0, 0], corner: [48, 32] }, dimensions: { width: 'L', height: 'W' } } },
-          { command: 'sketch.finish', params: {} },
-          { command: 'solid.extrude', params: { distance: 'H', name: 'OuterBox', body_name: 'Housing' } },
-          { command: 'solid.fillet', params: { edges: [[48, 32, 14], [-48, 32, 14], [48, -32, 14], [-48, -32, 14]], radius: 'corner_r', name: 'OuterCorners' } },
-          { command: 'solid.shell', params: { faces: [[0, 0, 28]], thickness: 'wall', name: 'HollowShell' } },
-          { command: 'solid.cylinder', params: { diameter: 6.0, height: 'H - wall - 4', base: ['L/2 - wall - 6', 'W/2 - wall - 6', 'wall'], operation: 'join', name: 'StandoffBoss' } },
-          { command: 'solid.cylinder', params: { diameter: 2.5, height: 'H - wall - 6', base: ['L/2 - wall - 6', 'W/2 - wall - 6', 'wall + 2'], operation: 'cut', name: 'StandoffPilot' } },
-          { command: 'solid.pattern.rectangular', params: { features: ['StandoffBoss', 'StandoffPilot'], dir1: [-1, 0, 0], count1: 2, spacing1: 'L - 2*wall - 12', dir2: [0, -1, 0], count2: 2, spacing2: 'W - 2*wall - 12', name: 'CornerStandoffs' } },
-          { command: 'sketch.create', params: { plane: 'XZ', offset: '-W/2', name: 'UsbPortSketch' } },
-          { command: 'sketch.draw.dimensioned', params: { command: 'sketch.slot.overall', params: { p0: [-4.5, -12], p1: [4.5, -12], width: 3.4 }, dimensions: { length: '9.2 mm', width: '3.4 mm' } } },
-          { command: 'sketch.finish', params: {} },
-          { command: 'solid.extrude', params: { distance: 'wall + 2', operation: 'cut', name: 'UsbCCutout' } }
-        ],
-      },
-      nema17_bracket: {
-        name: 'Nema17Bracket',
-        commands: [
-          { command: 'parameters.add', params: { name: 'W', expression: '50 mm' } },
-          { command: 'parameters.add', params: { name: 'H', expression: '50 mm' } },
-          { command: 'parameters.add', params: { name: 'BaseL', expression: '46 mm' } },
-          { command: 'parameters.add', params: { name: 'T', expression: '5 mm' } },
-          { command: 'parameters.add', params: { name: 'pilot_d', expression: '22.5 mm' } },
-          { command: 'solid.box', params: { corner: ['-W/2', 0, 0], length: 'W', width: 'BaseL', height: 'T', body_name: 'NemaBracket', name: 'BaseFlange' } },
-          { command: 'solid.box', params: { corner: ['-W/2', 0, 0], length: 'W', width: 'T', height: 'H', operation: 'join', name: 'MotorFace' } },
-          { command: 'solid.cylinder', params: { diameter: 'pilot_d', height: 'T + 2', base: [0, -1, 'H/2 + 2'], axis: [0, 1, 0], operation: 'cut', name: 'PilotBore' } },
-          { command: 'solid.cylinder', params: { diameter: 3.4, height: 'T + 2', base: [15.5, -1, 'H/2 + 2 + 15.5'], axis: [0, 1, 0], operation: 'cut', name: 'M3Hole1' } },
-          { command: 'solid.cylinder', params: { diameter: 3.4, height: 'T + 2', base: [-15.5, -1, 'H/2 + 2 + 15.5'], axis: [0, 1, 0], operation: 'cut', name: 'M3Hole2' } },
-          { command: 'solid.cylinder', params: { diameter: 3.4, height: 'T + 2', base: [15.5, -1, 'H/2 + 2 - 15.5'], axis: [0, 1, 0], operation: 'cut', name: 'M3Hole3' } },
-          { command: 'solid.cylinder', params: { diameter: 3.4, height: 'T + 2', base: [-15.5, -1, 'H/2 + 2 - 15.5'], axis: [0, 1, 0], operation: 'cut', name: 'M3Hole4' } }
-        ],
-      },
+    // --- Assembly, Component & Body Inspection + Mobile Touch Controls ---
+    window.refreshAssemblyModel = async function(reRender = true) {
+      if (!scApi) return assemblyState;
+      try {
+        const [docRes, measRes, compRes] = await Promise.allSettled([
+          scApi.execute('document.inspect', { timeline: 'summary' }),
+          scApi.execute('inspect.measure', {}),
+          scApi.execute('component.list', {}),
+        ]);
+
+        const doc = docRes.status === 'fulfilled' ? (docRes.value || {}) : {};
+        const meas = measRes.status === 'fulfilled' ? (measRes.value || {}) : {};
+        const compData = compRes.status === 'fulfilled' ? (compRes.value || {}) : {};
+
+        const visMap = {};
+        for (const b of (doc.bodies || [])) {
+          if (b && b.name) visMap[b.name] = b.visible !== false;
+        }
+
+        const bodyToComp = {};
+        const comps = (compData.components || []).map(c => {
+          for (const bn of (c.bodies || [])) bodyToComp[bn] = c.name || 'Root';
+          return {
+            id: c.id,
+            name: c.name || `Component_${c.id}`,
+            bodies: c.bodies || [],
+            isRoot: c.parent === null || c.id === 0,
+          };
+        });
+
+        const measuredBodies = meas.bodies || [];
+        const mergedBodies = measuredBodies.map(mb => {
+          const dims = mb.bbox
+            ? [
+                Math.abs(mb.bbox.max[0] - mb.bbox.min[0]),
+                Math.abs(mb.bbox.max[1] - mb.bbox.min[1]),
+                Math.abs(mb.bbox.max[2] - mb.bbox.min[2]),
+              ]
+            : [0, 0, 0];
+          return {
+            name: mb.name,
+            component: bodyToComp[mb.name] || doc.name || 'Root',
+            visible: visMap[mb.name] !== undefined ? visMap[mb.name] : true,
+            bbox: mb.bbox || null,
+            dims,
+            faces: mb.faces || 0,
+            closed: mb.closed !== false,
+            volume_mm3: mb.volume_mm3 || 0,
+          };
+        });
+
+        assemblyState.components = comps;
+        assemblyState.bodies = mergedBodies;
+        assemblyState.params = (doc.params || []).filter(p => !p.model);
+
+        const badge = document.getElementById('asmCountBadge');
+        if (badge) badge.textContent = String(mergedBodies.length);
+        if (reRender) renderAssemblyTree();
+      } catch (e) {
+        console.warn('refreshAssemblyModel warning:', e);
+      }
+      return assemblyState;
     };
 
-    async function runBatchCommands(commands, { reset = false, name = '' } = {}) {
-      if (!scApi) return;
-      if (name) activeDesignName = name;
-      if (reset) {
-        const emptyDoc = JSON.stringify({ format: 'solidcraft/77', name: activeDesignName, units: 'mm', params: [], features: [] });
-        await scApi.request('document.import', { text: emptyDoc, name: activeDesignName });
-      }
-      try {
-        await scApi.request('engine.batch', { commands });
-      } catch (_) {
-        for (const c of commands) await scApi.execute(c.command, c.params || {});
-      }
-      await window.fitAndSyncCamera();
-      await saveAutosave();
+    function escHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
-    window.loadPreset = async function(key) {
-      const p = PRESETS[key];
-      if (!p) return;
-      document.getElementById('vibeStatus').textContent = `Building ${p.name}…`;
-      await runBatchCommands(p.commands, { reset: true, name: p.name });
-      document.getElementById('vibeStatus').textContent = `✓ Built ${p.name} (manifold B-Rep ready).`;
-    };
+    window.renderAssemblyTree = function() {
+      const wrap = document.getElementById('asmScroll');
+      if (!wrap) return;
+      const q = (document.getElementById('asmSearch')?.value || '').trim().toLowerCase();
 
-    window.applyVibeText = async function(raw) {
-      const text = String(raw || '').trim();
-      if (!text || !scApi) return;
-      const stEl = document.getElementById('vibeStatus');
-      try {
-        const pm = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(text);
-        if (pm) {
-          await runBatchCommands([{ command: 'parameters.change', params: { name: pm[1], expression: pm[2].trim() } }]);
-          stEl.textContent = `✓ Updated ${pm[1]} = ${pm[2].trim()}`;
-          return;
+      const match = (txt) => !q || String(txt || '').toLowerCase().includes(q);
+      const html = [];
+
+      // 1. Components Section
+      const comps = assemblyState.components.filter(c => c.bodies.length > 0 && (match(c.name) || c.bodies.some(match)));
+      if (comps.length) {
+        html.push(`<div class="asm-sec-hdr"><span>📦 Components (${comps.length})</span><span>Tap to Zoom</span></div>`);
+        for (const c of comps) {
+          const cBodies = assemblyState.bodies.filter(b => c.bodies.includes(b.name));
+          const anyVis = cBodies.some(b => b.visible);
+          const allGhost = c.bodies.length > 0 && c.bodies.every(bn => (assemblyState.ghosted[bn] || 100) < 100);
+          const encIdx = assemblyState.components.indexOf(c);
+          html.push(`
+            <div class="asm-card ${!anyVis ? 'is-hidden' : ''} ${allGhost ? 'is-ghost' : ''}">
+              <div class="asm-info" onclick="focusComponentByIdx(${encIdx})">
+                <div class="asm-title">
+                  <span>📦 ${escHtml(c.name)}</span>
+                  <span class="tag-pill">${c.bodies.length} ${c.bodies.length === 1 ? 'body' : 'bodies'}</span>
+                </div>
+                <div class="asm-sub">${escHtml(c.bodies.slice(0, 4).join(', '))}${c.bodies.length > 4 ? '…' : ''}</div>
+              </div>
+              <div class="asm-actions">
+                <button class="act-icon ${!anyVis ? 'on-hide' : ''}" onclick="toggleComponentVis(${encIdx})" title="Show/Hide Component">👁</button>
+                <button class="act-icon" onclick="isolateComponentByIdx(${encIdx})" title="Isolate Component">🎯</button>
+                <button class="act-icon ${allGhost ? 'on-ghost' : ''}" onclick="ghostComponentByIdx(${encIdx})" title="25% X-Ray Component">👻</button>
+              </div>
+            </div>
+          `);
         }
-        if (text.startsWith('{') || text.startsWith('[')) {
-          const parsed = JSON.parse(text);
-          const cmds = Array.isArray(parsed) ? parsed : [parsed];
-          await runBatchCommands(cmds);
-          stEl.textContent = `✓ Executed ${cmds.length} command(s).`;
-          return;
-        }
-        const dm = /([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)(?:\s*[x×]\s*([0-9]+(?:\.[0-9]+)?))?/i.exec(text);
-        if (/^(?:create|make|build|new)\b/i.test(text) && dm) {
-          const L = parseFloat(dm[1]), W = parseFloat(dm[2]), H = dm[3] ? parseFloat(dm[3]) : 28;
-          const wm = /([0-9]+(?:\.[0-9]+)?)\s*mm\s+wall/i.exec(text);
-          const wall = wm ? parseFloat(wm[1]) : 3;
-          const cmds = [
-            { command: 'parameters.add', params: { name: 'L', expression: `${L} mm` } },
-            { command: 'parameters.add', params: { name: 'W', expression: `${W} mm` } },
-            { command: 'parameters.add', params: { name: 'H', expression: `${H} mm` } },
-            { command: 'parameters.add', params: { name: 'wall', expression: `${wall} mm` } },
-            { command: 'solid.box', params: { corner: ['-L/2', '-W/2', 0], length: 'L', width: 'W', height: 'H', body_name: 'VibeBody', name: 'BaseBox' } },
-          ];
-          if (/enclosure|housing|shell|hollow/i.test(text)) {
-            cmds.push({ command: 'solid.shell', params: { faces: [[0, 0, H]], thickness: 'wall', name: 'Shell' } });
-          }
-          await runBatchCommands(cmds, { reset: true, name: 'VibeCustomPart' });
-          stEl.textContent = `✓ Created ${L}×${W}×${H} mm parametric part.`;
-          return;
-        }
-        const info = await scApi.inspect({ measure: true });
-        const bb = (info?.measure?.bodies?.[0]?.bbox) || { min: [-40, -30, 0], max: [40, 30, 28] };
-        const maxZ = bb.max[2] || 28, minZ = bb.min[2] || 0;
-        const tag = Date.now().toString(36).slice(-4);
-        const cmds = [];
-        if (/boss/i.test(text)) {
-          const bm = /([0-9]+(?:\.[0-9]+)?)\s*mm\s+(?:center\s+)?boss/i.exec(text);
-          const hm = /([0-9]+(?:\.[0-9]+)?)\s*mm\s+(?:tall|high)/i.exec(text);
-          const d = bm ? parseFloat(bm[1]) : 20, h = hm ? parseFloat(hm[1]) : 10;
-          cmds.push({ command: 'solid.cylinder', params: { diameter: d, height: h, base: [0, 0, maxZ], operation: 'join', name: `Boss_${tag}` } });
-          const brm = /([0-9]+(?:\.[0-9]+)?)\s*mm\s+(?:through[- ]?)?(?:bore|hole)/i.exec(text);
-          if (brm) {
-            cmds.push({ command: 'solid.cylinder', params: { diameter: parseFloat(brm[1]), height: maxZ + h + 4, base: [0, 0, minZ - 1], operation: 'cut', name: `Bore_${tag}` } });
-          }
-        } else if (/hole|bore/i.test(text)) {
-          const hm = /([0-9]+(?:\.[0-9]+)?)\s*mm/i.exec(text);
-          const d = hm ? parseFloat(hm[1]) : 10;
-          cmds.push({ command: 'solid.cylinder', params: { diameter: d, height: (maxZ - minZ) + 4, base: [0, 0, minZ - 1], operation: 'cut', name: `Hole_${tag}` } });
-        }
-        if (cmds.length) {
-          await runBatchCommands(cmds);
-          stEl.textContent = `✓ Applied ${cmds.length} B-Rep feature(s).`;
-        } else {
-          stEl.textContent = 'Tip: Try "L=120 mm", "Add 18mm boss 10mm tall with 8mm bore", or use SolidCraft Ribbon.';
-        }
-      } catch (err) {
-        stEl.textContent = `Error: ${err.message || err}`;
       }
+
+      // 2. Bodies Section
+      const bodies = assemblyState.bodies.filter(b => match(b.name) || match(b.component));
+      html.push(`<div class="asm-sec-hdr"><span>🧱 Bodies (${bodies.length})</span><span>👁 Hide · 🎯 Isolate · 👻 X-Ray</span></div>`);
+      bodies.forEach((b) => {
+        const idx = assemblyState.bodies.indexOf(b);
+        const isIso = assemblyState.isolated.includes(b.name);
+        const ghostPct = assemblyState.ghosted[b.name] ?? 100;
+        const isGhost = ghostPct < 100;
+        const dimTxt = `${b.dims[0].toFixed(1)}×${b.dims[1].toFixed(1)}×${b.dims[2].toFixed(1)} mm · ${b.faces}f`;
+        html.push(`
+          <div class="asm-card ${isIso ? 'is-isolated' : ''} ${isGhost ? 'is-ghost' : ''} ${!b.visible ? 'is-hidden' : ''}">
+            <div class="asm-info" onclick="focusBodyByIdx(${idx})">
+              <div class="asm-title">
+                <span>${escHtml(b.name)}</span>
+                <span class="tag-pill">${escHtml(b.component)}</span>
+                ${isIso ? '<span class="tag-pill iso">ISOLATED</span>' : ''}
+                ${isGhost ? `<span class="tag-pill xray">${ghostPct}% X-RAY</span>` : ''}
+              </div>
+              <div class="asm-sub">${dimTxt}</div>
+            </div>
+            <div class="asm-actions">
+              <button class="act-icon ${!b.visible ? 'on-hide' : ''}" onclick="toggleBodyVisByIdx(${idx})" title="Hide / Show">${b.visible ? '👁' : '🚫'}</button>
+              <button class="act-icon ${isIso ? 'on-iso' : ''}" onclick="toggleIsolateBodyByIdx(${idx})" title="Isolate &amp; Zoom">🎯</button>
+              <button class="act-icon ${isGhost ? 'on-ghost' : ''}" onclick="toggleGhostBodyByIdx(${idx})" title="25% X-Ray Ghost">👻</button>
+            </div>
+          </div>
+        `);
+      });
+
+      // 3. User Parameters Section
+      const params = assemblyState.params.filter(p => match(p.name) || match(p.expr || p.expression));
+      html.push(`<div class="asm-sec-hdr"><span>ƒx Parameters (${params.length})</span><span>Live B-Rep</span></div>`);
+      params.forEach((p, pIdx) => {
+        const expr = p.expr || p.expression || '';
+        html.push(`
+          <div class="param-row">
+            <span class="param-name">${escHtml(p.name)}</span>
+            <button class="m-btn" onclick="stepParam('${escHtml(p.name)}', -5)">−5</button>
+            <input class="param-inp" id="paramInp_${pIdx}" value="${escHtml(expr)}" onkeydown="if(event.key==='Enter') applyParamInput('${escHtml(p.name)}', 'paramInp_${pIdx}')" />
+            <button class="m-btn" onclick="stepParam('${escHtml(p.name)}', 5)">+5</button>
+            <button class="m-btn cta" onclick="applyParamInput('${escHtml(p.name)}', 'paramInp_${pIdx}')">Set</button>
+          </div>
+        `);
+      });
+
+      wrap.innerHTML = html.join('');
     };
 
-    window.submitVibeInput = function() {
-      const inp = document.getElementById('vibeInput');
-      if (!inp.value.trim()) return;
-      applyVibeText(inp.value);
-      inp.value = '';
-    };
-
-    window.triggerOpenFile = function() {
-      document.getElementById('scFilePicker').click();
-    };
-
-    window.handleFileSelected = async function(ev) {
-      const file = ev.target.files && ev.target.files[0];
-      if (!file || !scApi) return;
-      const stEl = document.getElementById('vibeStatus');
-      try {
-        if (file.name.match(/\.(sc|json|solidcraft)$/i)) {
-          const txt = await file.text();
-          activeDesignName = file.name.replace(/\.(sc|json|solidcraft)$/i, '');
-          await scApi.request('document.import', { text: txt, name: activeDesignName });
-          await window.fitAndSyncCamera();
-          await saveAutosave();
-          stEl.textContent = `✓ Loaded ${file.name}`;
-        } else {
-          const dt = new DataTransfer();
-          dt.items.add(file);
-          const c = document.getElementById('solidcraft_canvas');
-          c.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
-          c.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
-          c.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
-          setTimeout(() => window.fitAndSyncCamera(), 600);
-          stEl.textContent = `✓ Imported ${file.name} into SolidCraft.`;
-        }
-      } catch (err) {
-        stEl.textContent = `Import error: ${err.message || err}`;
+    // --- 1-Tap Assembly Actions ---
+    window.focusBodyByIdx = async function(idx) {
+      const b = assemblyState.bodies[idx];
+      if (!b) return;
+      if (!b.visible) {
+        await scApi.execute('browser.visibility', { visible: true, items: [b.name] }).catch(() => {});
+        await refreshAssemblyModel();
       }
-      ev.target.value = '';
+      const box = computeUnionBbox([b]);
+      await flyCameraToBbox(box);
     };
 
-    window.downloadScFile = async function() {
-      if (!scApi) return;
-      const exported = await scApi.request('document.export');
-      if (!exported || !exported.text) return;
-      const blob = new Blob([exported.text], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `${activeDesignName}.sc`;
-      a.click();
+    window.focusComponentByIdx = async function(cIdx) {
+      const c = assemblyState.components[cIdx];
+      if (!c) return;
+      const list = assemblyState.bodies.filter(b => c.bodies.includes(b.name));
+      await flyCameraToBbox(computeUnionBbox(list));
     };
 
-    async function saveAutosave() {
+    window.toggleBodyVisByIdx = async function(idx) {
+      const b = assemblyState.bodies[idx];
+      if (!b || !scApi) return;
+      const nextVis = !b.visible;
+      await scApi.execute('browser.visibility', { visible: nextVis, items: [b.name] }).catch(() => {});
+      if (!nextVis && !assemblyState.hidden.includes(b.name)) assemblyState.hidden.push(b.name);
+      if (nextVis) assemblyState.hidden = assemblyState.hidden.filter(x => x !== b.name);
+      await refreshAssemblyModel(true);
+      checkpointWorkspaceState();
+    };
+
+    window.toggleIsolateBodyByIdx = async function(idx) {
+      const b = assemblyState.bodies[idx];
+      if (!b || !scApi) return;
+      if (assemblyState.isolated.length === 1 && assemblyState.isolated[0] === b.name) {
+        await window.unisolateAll();
+        return;
+      }
+      await isolateBodiesByName([b.name]);
+    };
+
+    async function isolateBodiesByName(names) {
+      if (!scApi || !names.length) return;
+      assemblyState.isolated = [...names];
+      await scApi.execute('browser.visibility', { visible: true, isolate: true, items: names }).catch(async () => {
+        const others = assemblyState.bodies.map(b => b.name).filter(n => !names.includes(n));
+        if (others.length) await scApi.execute('browser.visibility', { visible: false, items: others });
+        await scApi.execute('browser.visibility', { visible: true, items: names });
+      });
+      await refreshAssemblyModel(true);
+      const targets = assemblyState.bodies.filter(b => names.includes(b.name));
+      await flyCameraToBbox(computeUnionBbox(targets));
+      checkpointWorkspaceState();
+    }
+
+    window.unisolateAll = async function() {
       if (!scApi) return;
+      assemblyState.isolated = [];
+      await scApi.execute('browser.visibility', { visible: true, unisolate: true }).catch(() => {});
+      const allNames = assemblyState.bodies.map(b => b.name);
+      if (allNames.length) {
+        await scApi.execute('browser.visibility', { visible: true, items: allNames }).catch(() => {});
+      }
+      assemblyState.hidden = [];
+      await refreshAssemblyModel(true);
+      await window.fitAndSyncCamera();
+      checkpointWorkspaceState();
+    };
+
+    window.showAllBodies = window.unisolateAll;
+
+    window.toggleGhostBodyByIdx = async function(idx) {
+      const b = assemblyState.bodies[idx];
+      if (!b || !scApi) return;
+      const cur = assemblyState.ghosted[b.name] ?? 100;
+      const next = cur < 100 ? 100 : 25;
+      await setBodiesOpacity([b.name], next);
+    };
+
+    async function setBodiesOpacity(names, percent) {
+      if (!scApi || !names.length) return;
+      const p = Math.max(0, Math.min(100, Math.round(percent)));
+      await scApi.execute('browser.opacity', { percent: p, bodies: names }).catch(() => {});
+      for (const n of names) {
+        if (p >= 100) delete assemblyState.ghosted[n];
+        else assemblyState.ghosted[n] = p;
+      }
+      renderAssemblyTree();
+      checkpointWorkspaceState();
+    }
+
+    window.clearAllGhost = async function() {
+      const all = assemblyState.bodies.map(b => b.name);
+      assemblyState.ghosted = {};
+      if (scApi && all.length) {
+        await scApi.execute('browser.opacity', { percent: 100, bodies: all }).catch(() => {});
+      }
+      renderAssemblyTree();
+      checkpointWorkspaceState();
+    };
+
+    window.toggleComponentVis = async function(cIdx) {
+      const c = assemblyState.components[cIdx];
+      if (!c || !scApi) return;
+      const cBodies = assemblyState.bodies.filter(b => c.bodies.includes(b.name));
+      const nextVis = !cBodies.some(b => b.visible);
+      await scApi.execute('browser.visibility', { visible: nextVis, items: c.bodies }).catch(() => {});
+      await refreshAssemblyModel(true);
+      checkpointWorkspaceState();
+    };
+
+    window.isolateComponentByIdx = async function(cIdx) {
+      const c = assemblyState.components[cIdx];
+      if (!c) return;
+      await isolateBodiesByName(c.bodies);
+    };
+
+    window.ghostComponentByIdx = async function(cIdx) {
+      const c = assemblyState.components[cIdx];
+      if (!c) return;
+      const allGhost = c.bodies.every(bn => (assemblyState.ghosted[bn] || 100) < 100);
+      await setBodiesOpacity(c.bodies, allGhost ? 100 : 25);
+    };
+
+    window.applyParamInput = async function(name, inpId) {
+      const val = document.getElementById(inpId)?.value?.trim();
+      if (!val || !scApi) return;
+      await scApi.execute('parameters.change', { name, expression: val }).catch(() => {});
+      await refreshAssemblyModel(true);
+      checkpointWorkspaceState();
+    };
+
+    window.stepParam = async function(name, delta) {
+      const p = assemblyState.params.find(x => x.name === name);
+      if (!p || !scApi) return;
+      const raw = String(p.expr || p.expression || '0');
+      const m = /^(-?[0-9]+(?:\.[0-9]+)?)\s*(.*)$/.exec(raw.trim());
+      const cur = m ? parseFloat(m[1]) : 0;
+      const unit = (m && m[2]) ? m[2] : (p.unit || 'mm');
+      const nextExpr = `${Number((cur + delta).toFixed(3))} ${unit}`.trim();
+      await scApi.execute('parameters.change', { name, expression: nextExpr }).catch(() => {});
+      await refreshAssemblyModel(true);
+      checkpointWorkspaceState();
+    };
+
+    async function restoreSavedVisibilityState(saved) {
+      if (!saved || !scApi) return;
       try {
-        const exported = await scApi.request('document.export');
-        if (exported && exported.text) {
-          localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ name: activeDesignName, text: exported.text, ts: Date.now() }));
+        if (Array.isArray(saved.isolated) && saved.isolated.length) {
+          assemblyState.isolated = saved.isolated;
+          await scApi.execute('browser.visibility', { visible: true, isolate: true, items: saved.isolated });
+        } else if (Array.isArray(saved.hidden) && saved.hidden.length) {
+          assemblyState.hidden = saved.hidden;
+          await scApi.execute('browser.visibility', { visible: false, items: saved.hidden });
+        }
+        if (saved.ghosted && typeof saved.ghosted === 'object') {
+          assemblyState.ghosted = saved.ghosted;
+          for (const [bn, pct] of Object.entries(saved.ghosted)) {
+            await scApi.execute('browser.opacity', { percent: Number(pct), bodies: [bn] });
+          }
+        }
+        await refreshAssemblyModel(true);
+      } catch (_) {}
+    }
+
+    // --- Panel Tabs & Responsive Sizing ---
+    window.switchStudioTab = function(tab) {
+      const map = {
+        assistant: ['tabBtnAssistant', 'assistantBody'],
+        assembly: ['tabBtnAssembly', 'assemblyBody'],
+        sync: ['tabBtnSync', 'syncBody'],
+      };
+      for (const [k, [btnId, bodyId]] of Object.entries(map)) {
+        document.getElementById(btnId).classList.toggle('active', k === tab);
+        document.getElementById(bodyId).classList.toggle('hidden', k !== tab);
+      }
+      if (document.body.dataset.panelSize === 'collapsed') {
+        document.body.dataset.panelSize = 'split';
+        window.dispatchEvent(new Event('resize'));
+      }
+      if (tab === 'assembly') refreshAssemblyModel(true);
+    };
+
+    window.cyclePanelSize = function() {
+      const order = ['split', 'tall', 'collapsed'];
+      const cur = document.body.dataset.panelSize || 'split';
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      document.body.dataset.panelSize = next;
+      const btn = document.getElementById('btnPanelSize');
+      btn.textContent = next === 'collapsed' ? '▴' : (next === 'tall' ? '▾' : '⤢');
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 190);
+    };
+
+    // --- Google Drive Default File Modal ---
+    window.openDriveModal = async function(tab = 'drive') {
+      document.getElementById('driveModal').classList.remove('hidden');
+      switchDriveTab(tab);
+      await renderDriveCatalogList();
+    };
+    window.closeDriveModal = function() {
+      document.getElementById('driveModal').classList.add('hidden');
+    };
+    window.switchDriveTab = function(tab) {
+      document.getElementById('dTabDrive').classList.toggle('active', tab === 'drive');
+      document.getElementById('dTabLocal').classList.toggle('active', tab === 'local');
+      document.getElementById('driveTabContent').classList.toggle('hidden', tab !== 'drive');
+      document.getElementById('localTabContent').classList.toggle('hidden', tab !== 'local');
+    };
+
+    async function fetchLiveGoogleDriveScFiles() {
+      const creds = loadSyncCreds();
+      if (!creds.gdriveToken) return;
+      try {
+        const q = encodeURIComponent("trashed = false and (name contains '.sc' or name contains '.step')");
+        const r = await nativeFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,size,modifiedTime)&pageSize=30`, {
+          headers: { Authorization: `Bearer ${creds.gdriveToken}` },
+        });
+        if (r.ok) {
+          const data = await r.json();
+          liveDriveFiles = (data.files || []).map(f => ({
+            name: f.name,
+            drive_id: f.id,
+            size_bytes: Number(f.size || 0),
+            location: 'My Drive (Live OAuth)',
+            is_default: f.name === DEFAULT_DRIVE_FILE,
+          }));
         }
       } catch (_) {}
     }
 
+    async function renderDriveCatalogList() {
+      const wrap = document.getElementById('driveTabContent');
+      await fetchLiveGoogleDriveScFiles();
+      const byName = new Map();
+      for (const f of driveCatalog) byName.set(f.name, f);
+      for (const lf of liveDriveFiles) {
+        byName.set(lf.name, { ...(byName.get(lf.name) || {}), ...lf });
+      }
+      const list = Array.from(byName.values());
+      if (!list.length) {
+        wrap.innerHTML = `<div class="sync-box"><h4>🔑 Google Drive Vault Locked</h4><p>Unlock with your vault key in the Assistant tab or connect your Google Drive OAuth token in Sync to browse your Google Drive <code>.sc</code> files.</p></div>`;
+        return;
+      }
+      wrap.innerHTML = list.map(f => {
+        const mb = f.size_bytes >= 1048576
+          ? `${(f.size_bytes / 1048576).toFixed(2)} MB`
+          : `${Math.max(1, Math.round((f.size_bytes || 0) / 1024))} KB`;
+        const isCur = f.name === activeDriveFile;
+        return `
+          <div class="drive-row ${isCur ? 'active-file' : ''}">
+            <div style="min-width:0; flex:1;">
+              <div style="font-size:13px; font-weight:700; display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
+                <span>☁ ${escHtml(f.name)}</span>
+                ${f.is_default ? '<span class="tag-pill iso">DEFAULT</span>' : ''}
+                ${isCur ? '<span class="tag-pill" style="background:rgba(34,197,94,0.25);color:#86efac;">OPEN</span>' : ''}
+              </div>
+              <div style="font-size:11px; color:var(--muted); margin-top:2px;">${escHtml(f.location || 'My Drive')} · ${mb}</div>
+            </div>
+            <div style="display:flex; gap:5px; flex-shrink:0;">
+              <button class="m-btn cta" onclick="openDriveEntry('${escHtml(f.name)}', false)">Open</button>
+              <button class="m-btn" onclick="openDriveEntry('${escHtml(f.name)}', true)" title="Reload fresh copy from Google Drive">↺</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Intercept Ctrl+O / Cmd+O AND SolidCraft's internal File > Open picker so EVERY file-open defaults to Google Drive!
+    const origInputClick = HTMLInputElement.prototype.click;
+    HTMLInputElement.prototype.click = function(...args) {
+      if (this && this.type === 'file' && this.id !== 'scFilePicker') {
+        openDriveModal('drive');
+        return;
+      }
+      return origInputClick.apply(this, args);
+    };
+    if ('showOpenFilePicker' in window) {
+      window.showOpenFilePicker = async function() {
+        openDriveModal('drive');
+        throw new DOMException('Redirected to Google Drive CAD Browser', 'AbortError');
+      };
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        e.stopPropagation();
+        openDriveModal('drive');
+      }
+    }, true);
+
+    window.handleLocalFileSelected = async function(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file || !scApi) return;
+      closeDriveModal();
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (file.name.match(/\.sc$/i)) {
+          await openBinaryScBytes(file.name, bytes);
+        } else {
+          await dropBinaryFileOntoCanvas(file.name, bytes);
+          setTimeout(() => window.fitAndSyncCamera(), 650);
+        }
+        appendAssistantMsg('assistant', `✓ Imported local file **${file.name}**.`, 'studio');
+      } catch (err) {
+        appendAssistantMsg('assistant', `Import error: ${err.message || err}`, 'studio');
+      }
+      ev.target.value = '';
+    };
+
+    window.saveCurrentDesign = async function() {
+      if (!scApi) return;
+      try {
+        const targetName = activeDriveFile.endsWith('.sc') ? activeDriveFile : `${activeDriveFile}.sc`;
+        await scApi.execute('file.save_as', { path: `/opfs/${targetName}`, overwrite: true, cache: true });
+        const bytes = await readOpfsFileBytes(targetName);
+        const creds = loadSyncCreds();
+        const entry = driveCatalog.find(f => f.name === targetName) || liveDriveFiles.find(f => f.name === targetName);
+
+        if (bytes && creds.gdriveToken && entry && entry.drive_id && !entry.drive_id.startsWith('drive-')) {
+          const r = await nativeFetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(entry.drive_id)}?uploadType=media`, {
+            method: 'PATCH',
+            headers: {
+              Authorization: `Bearer ${creds.gdriveToken}`,
+              'Content-Type': 'application/octet-stream',
+            },
+            body: bytes,
+          });
+          if (r.ok) {
+            appendAssistantMsg('assistant', `✓ Saved **${targetName}** (${(bytes.byteLength / 1048576).toFixed(2)} MB) directly to Google Drive & OPFS!`, 'studio');
+            closeDriveModal();
+            return;
+          }
+        }
+        appendAssistantMsg('assistant', `✓ Saved **${targetName}** to persistent browser OPFS storage (survives app restarts). Use Local tab ⬇ Download if you want an offline file copy.`, 'studio');
+        closeDriveModal();
+      } catch (err) {
+        appendAssistantMsg('assistant', `Save note: ${err.message || err}`, 'studio');
+      }
+    };
+
+    window.downloadBinarySc = async function() {
+      if (!scApi) return;
+      const targetName = activeDriveFile.endsWith('.sc') ? activeDriveFile : `${activeDriveFile}.sc`;
+      await scApi.execute('file.save_as', { path: `/opfs/${targetName}`, overwrite: true, cache: true }).catch(() => {});
+      const bytes = await readOpfsFileBytes(targetName);
+      if (bytes) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+        a.download = targetName;
+        a.click();
+      }
+    };
+
+    // --- Functional AI CAD Assistant (Smart Local B-Rep Interpreter + Optional Gemini 2.5 Flash Function Agent) ---
+    function formatMsgHtml(md) {
+      return escHtml(md)
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\n/g, '<br/>');
+    }
+
+    function renderAssistantLog() {
+      const log = document.getElementById('assistantLog');
+      if (!log) return;
+      log.innerHTML = assistantMessages.map(m => {
+        const cls = m.role === 'user' ? 'user' : 'assistant';
+        const src = m.source ? ` · ${escHtml(m.source)}` : '';
+        const t = m.ts ? new Date(m.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+        return `
+          <div class="msg-bub ${cls}">
+            <div class="msg-meta"><span>${m.role === 'user' ? 'You' : 'SolidCraft Assistant'}${src}</span><span>${t}</span></div>
+            <div>${formatMsgHtml(m.text)}</div>
+          </div>
+        `;
+      }).join('');
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function appendAssistantMsg(role, text, source = DEVICE_NAME, syncCloud = true) {
+      const msg = {
+        id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        role,
+        source,
+        text,
+        ts: Date.now(),
+      };
+      assistantMessages.push(msg);
+      if (assistantMessages.length > 80) assistantMessages = assistantMessages.slice(-80);
+      renderAssistantLog();
+      checkpointWorkspaceState(syncCloud);
+      return msg;
+    }
+
+    // Fuzzy Body & Parameter Matcher for Natural-Language CAD Commands
+    function matchBodiesInText(clause) {
+      const low = clause.toLowerCase();
+      const norm = low.replace(/[^a-z0-9]/g, '');
+      const hits = new Set();
+
+      for (const b of assemblyState.bodies) {
+        const bnLow = b.name.toLowerCase();
+        const bnNorm = bnLow.replace(/[^a-z0-9]/g, '');
+        if (low.includes(bnLow) || (bnNorm.length >= 4 && norm.includes(bnNorm))) {
+          hits.add(b.name);
+        }
+      }
+      // Natural-language aliases for m_dev.sc parts
+      const aliases = [
+        [/\b(sled|charging\s*sled)\b/i, 'ChargingSledBody'],
+        [/\b(bolt|cam\s*handle|bolt\s*cam|handle)\b/i, 'BoltCamHandle'],
+        [/\b(barrel|paintball\s*barrel)\b/i, 'PaintBallBarrel'],
+        [/\b(outer\s*tube|tube)\b/i, 'Tube_26x24'],
+        [/\b(receiver|al\s*3d\s*print|housing)\b/i, 'Al_3DPrint'],
+        [/\b(test\s*cube|cube)\b/i, 'TestCube'],
+        [/\b(latch|wings?|latch\s*wings?)\b/i, 'LatchWing_L_Body'],
+        [/\b(latch|wings?|latch\s*wings?)\b/i, 'LatchWing_R_Body'],
+        [/\b(springs?)\b/i, 'Spring_L_Body'],
+        [/\b(springs?)\b/i, 'Spring_R_Body'],
+      ];
+      for (const [rx, target] of aliases) {
+        if (rx.test(clause) && assemblyState.bodies.some(b => b.name === target)) {
+          hits.add(target);
+        }
+      }
+      return Array.from(hits);
+    }
+
+    async function executeSmartLocalCadClause(clause, summaryLines) {
+      const text = clause.trim();
+      if (!text) return false;
+      const low = text.toLowerCase();
+
+      // 1. Open Google Drive file by name
+      const openM = /\bopen\s+([A-Za-z0-9_.-]+\.sc)\b/i.exec(text);
+      if (openM) {
+        await window.openDriveEntry(openM[1], false);
+        summaryLines.push(`Opened **${openM[1]}** from Google Drive.`);
+        return true;
+      }
+
+      // 2. Reset / Show all / Clear X-Ray
+      if (/\b(show\s+all|unisolate|reset\s+all|reset\s+view)\b/i.test(low)) {
+        await window.unisolateAll();
+        if (/xray|x-ray|ghost|reset\s+all/i.test(low)) await window.clearAllGhost();
+        summaryLines.push(`Restored visibility on all **${assemblyState.bodies.length} bodies** and fitted camera.`);
+        return true;
+      }
+      if (/\b(clear\s+x-?ray|clear\s+ghost|solid\s+100|100%\s+opacity)\b/i.test(low)) {
+        await window.clearAllGhost();
+        summaryLines.push('Cleared X-ray mode (all bodies 100% solid).');
+        return true;
+      }
+
+      // 3. Inspect / List / Measure
+      if (/^(inspect|list|summary|what|status)\b/i.test(low) || /\binspect\s+all\b/i.test(low)) {
+        await refreshAssemblyModel(true);
+        const topParts = assemblyState.bodies.slice(0, 8).map(b =>
+          `• \`${b.name}\` (${b.dims[0].toFixed(1)}×${b.dims[1].toFixed(1)}×${b.dims[2].toFixed(1)} mm)`
+        ).join('\n');
+        const more = assemblyState.bodies.length > 8 ? `\n…plus ${assemblyState.bodies.length - 8} more in **🧩 Assembly**.` : '';
+        const pTxt = assemblyState.params.map(p => `\`${p.name}=${p.expr || p.expression}\``).join(', ') || 'none';
+        summaryLines.push(`**${activeDriveFile}** has **${assemblyState.bodies.length} bodies** & parameters (${pTxt}):\n${topParts}${more}`);
+        return true;
+      }
+
+      if (/\b(measure|dimensions?|size\s+of|bbox)\b/i.test(low)) {
+        const targets = matchBodiesInText(text);
+        const list = targets.length ? assemblyState.bodies.filter(b => targets.includes(b.name)) : assemblyState.bodies.slice(0, 5);
+        for (const b of list) {
+          const c = b.bbox ? b.bbox.min.map((v, k) => ((v + b.bbox.max[k]) * 0.5).toFixed(1)).join(', ') : '0,0,0';
+          summaryLines.push(`📏 **${b.name}**: \`${b.dims[0].toFixed(2)} × ${b.dims[1].toFixed(2)} × ${b.dims[2].toFixed(2)} mm\`, center \`[${c}]\`, ${b.faces} faces.`);
+        }
+        return true;
+      }
+
+      // 4. Parameter updates (`cube_size = 55 mm`, `set cube_size to 55mm`, `resize TestCube to 60mm`)
+      for (const p of assemblyState.params) {
+        const rx = new RegExp(`\\b${p.name}\\b\\s*(?:=|to|is)?\\s*(-?[0-9]+(?:\\.[0-9]+)?)\\s*(mm|deg|in|cm)?`, 'i');
+        const m = rx.exec(text);
+        if (m) {
+          const expr = `${m[1]} ${m[2] || p.unit || 'mm'}`.trim();
+          await scApi.execute('parameters.change', { name: p.name, expression: expr });
+          await refreshAssemblyModel(true);
+          summaryLines.push(`✓ Updated parameter \`${p.name} = ${expr}\`.`);
+          return true;
+        }
+      }
+      const resizeCube = /\b(?:resize|set)\s+(?:test\s*cube|cube)\s+(?:to\s+)?([0-9]+(?:\.[0-9]+)?)\s*(mm)?/i.exec(text);
+      if (resizeCube && assemblyState.params.some(p => p.name === 'cube_size')) {
+        const expr = `${resizeCube[1]} mm`;
+        await scApi.execute('parameters.change', { name: 'cube_size', expression: expr });
+        await refreshAssemblyModel(true);
+        summaryLines.push(`✓ Resized \`TestCube\` (\`cube_size = ${expr}\`).`);
+        return true;
+      }
+
+      // 5. Ghost / X-Ray / Transparent
+      if (/\b(ghost|x-?ray|transparent|translucent|see[- ]through)\b/i.test(low)) {
+        let targets = matchBodiesInText(text);
+        if (!targets.length && /outer|receiver/i.test(low)) {
+          targets = ['Al_3DPrint', 'Tube_26x24'].filter(n => assemblyState.bodies.some(b => b.name === n));
+        }
+        const pctM = /\b([0-9]{1,2})\s*%/.exec(text);
+        const pct = pctM ? Math.max(5, Math.min(95, Number(pctM[1]))) : 25;
+        if (targets.length) {
+          await setBodiesOpacity(targets, pct);
+          summaryLines.push(`👻 Set **${pct}% X-Ray** on ${targets.map(t => `\`${t}\``).join(', ')}.`);
+          return true;
+        }
+      }
+
+      // 6. Isolate
+      if (/\b(isolate|only\s+show)\b/i.test(low)) {
+        const targets = matchBodiesInText(text);
+        if (targets.length) {
+          await isolateBodiesByName(targets);
+          summaryLines.push(`🎯 Isolated ${targets.map(t => `\`${t}\``).join(', ')} and zoomed camera.`);
+          return true;
+        }
+      }
+
+      // 7. Hide / Show specific bodies
+      if (/\bhide\b/i.test(low)) {
+        const targets = matchBodiesInText(text);
+        if (targets.length) {
+          await scApi.execute('browser.visibility', { visible: false, items: targets });
+          await refreshAssemblyModel(true);
+          summaryLines.push(`🙈 Hid ${targets.map(t => `\`${t}\``).join(', ')}.`);
+          return true;
+        }
+      }
+      if (/\b(show|unhide)\b/i.test(low)) {
+        const targets = matchBodiesInText(text);
+        if (targets.length) {
+          await scApi.execute('browser.visibility', { visible: true, items: targets });
+          await refreshAssemblyModel(true);
+          summaryLines.push(`👁 Shown ${targets.map(t => `\`${t}\``).join(', ')}.`);
+          return true;
+        }
+      }
+
+      // 8. Zoom / Focus / Fly to part or standard view
+      if (/\b(zoom|focus|fly|look\s+at|center\s+on|go\s+to)\b/i.test(low)) {
+        const targets = matchBodiesInText(text);
+        if (targets.length) {
+          const objs = assemblyState.bodies.filter(b => targets.includes(b.name));
+          await flyCameraToBbox(computeUnionBbox(objs));
+          summaryLines.push(`🎯 Focused camera on ${targets.map(t => `\`${t}\``).join(', ')}.`);
+          return true;
+        }
+      }
+      if (/\b(top|front|right|left|back|bottom|isometric|iso)\s+view\b/i.test(low)) {
+        const v = low.includes('top') ? 'view.top' : low.includes('front') ? 'view.front' : low.includes('right') ? 'view.right' : 'view.isometric';
+        await window.applyStdView(v);
+        summaryLines.push(`Switched to \`${v}\`.`);
+        return true;
+      }
+
+      // 9. Drill / Cut Hole in Named Body (or TestCube / active center)
+      if (/\b(hole|bore|drill)\b/i.test(low)) {
+        const dm = /([0-9]+(?:\.[0-9]+)?)\s*mm/i.exec(text);
+        const dia = dm ? parseFloat(dm[1]) : 8.0;
+        const targets = matchBodiesInText(text);
+        const targetBody = assemblyState.bodies.find(b => targets.includes(b.name))
+          || assemblyState.bodies.find(b => b.name === 'TestCube')
+          || assemblyState.bodies[0];
+        if (targetBody && targetBody.bbox) {
+          const cx = 0.5 * (targetBody.bbox.min[0] + targetBody.bbox.max[0]);
+          const cy = 0.5 * (targetBody.bbox.min[1] + targetBody.bbox.max[1]);
+          const minZ = targetBody.bbox.min[2] - 1.0;
+          const h = (targetBody.bbox.max[2] - targetBody.bbox.min[2]) + 2.0;
+          await scApi.execute('solid.cylinder', {
+            diameter: dia,
+            height: h,
+            base: [cx, cy, minZ],
+            operation: 'cut',
+            targets: [targetBody.name],
+            name: `Hole_${dia}mm_${Date.now().toString(36).slice(-3)}`,
+          });
+          await refreshAssemblyModel(true);
+          await flyCameraToBbox(computeUnionBbox([targetBody]));
+          summaryLines.push(`🔩 Cut **Ø${dia} mm** through-hole in \`${targetBody.name}\` at \`[${cx.toFixed(1)}, ${cy.toFixed(1)}]\`.`);
+          return true;
+        }
+      }
+
+      // 10. Create New Box / Cylinder Body
+      const boxM = /\b(?:add|create|make)\s+(?:a\s+)?([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*(?:mm\s+)?box/i.exec(text);
+      if (boxM) {
+        const L = parseFloat(boxM[1]), W = parseFloat(boxM[2]), H = parseFloat(boxM[3]);
+        const nmM = /\bnamed\s+([A-Za-z0-9_]+)/i.exec(text);
+        const bName = nmM ? nmM[1] : `Part_${Date.now().toString(36).slice(-3)}`;
+        const t = liveCam.target || [0, 0, 0];
+        await scApi.execute('solid.box', {
+          corner: [t[0] - L / 2, t[1] - W / 2, t[2] - H / 2],
+          length: L, width: W, height: H,
+          operation: 'new_body',
+          body_name: bName,
+          name: bName,
+        });
+        await refreshAssemblyModel(true);
+        summaryLines.push(`📦 Created new body \`${bName}\` (\`${L}×${W}×${H} mm\`).`);
+        return true;
+      }
+
+      if (/\bundo\b/i.test(low)) {
+        await scApi.execute('edit.undo', {});
+        await refreshAssemblyModel(true);
+        summaryLines.push('↩ Undid last CAD step.');
+        return true;
+      }
+      if (/\bredo\b/i.test(low)) {
+        await scApi.execute('edit.redo', {});
+        await refreshAssemblyModel(true);
+        summaryLines.push('↪ Redid CAD step.');
+        return true;
+      }
+      return false;
+    }
+
+    async function callGeminiCadAgent(promptText) {
+      const creds = loadSyncCreds();
+      if (!creds.geminiKey) return null;
+      const bodySummary = assemblyState.bodies.map(b => ({
+        name: b.name,
+        component: b.component,
+        visible: b.visible,
+        bbox: b.bbox,
+      }));
+      const sysPrompt = [
+        'You are the SolidCraft CAD Assistant embedded in SolidCraft Mobile & Desktop Studio.',
+        `Active Google Drive file: ${activeDriveFile}`,
+        `Bodies (${bodySummary.length}): ${JSON.stringify(bodySummary)}`,
+        `Parameters: ${JSON.stringify(assemblyState.params)}`,
+        'Return ONLY valid JSON with shape:',
+        '{"reply":"concise markdown explanation","actions":[{"type":"isolate"|"unisolate"|"ghost"|"visibility"|"focus"|"param"|"command","bodies":["..."],"percent":25,"visible":true,"name":"...","expression":"...","command":"solid.cylinder","params":{}}]}',
+      ].join('\n');
+
+      const r = await nativeFetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(creds.geminiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sysPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: promptText }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.15 },
+        }),
+      });
+      if (!r.ok) return null;
+      const data = await r.json();
+      const rawTxt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const parsed = JSON.parse(rawTxt);
+      for (const act of (parsed.actions || [])) {
+        if (act.type === 'isolate' && act.bodies?.length) await isolateBodiesByName(act.bodies);
+        else if (act.type === 'unisolate') await window.unisolateAll();
+        else if (act.type === 'ghost' && act.bodies?.length) await setBodiesOpacity(act.bodies, act.percent ?? 25);
+        else if (act.type === 'visibility' && act.bodies?.length) await scApi.execute('browser.visibility', { visible: act.visible !== false, items: act.bodies });
+        else if (act.type === 'focus' && act.bodies?.length) {
+          const objs = assemblyState.bodies.filter(b => act.bodies.includes(b.name));
+          await flyCameraToBbox(computeUnionBbox(objs));
+        } else if (act.type === 'param' && act.name) {
+          await scApi.execute('parameters.change', { name: act.name, expression: String(act.expression) });
+        } else if (act.type === 'command' && act.command) {
+          await scApi.execute(act.command, act.params || {});
+        }
+      }
+      await refreshAssemblyModel(true);
+      return parsed.reply || 'Executed CAD actions.';
+    }
+
+    window.runAssistantPrompt = async function(rawPrompt) {
+      const prompt = String(rawPrompt || '').trim();
+      if (!prompt || !scApi) return;
+      switchStudioTab('assistant');
+      appendAssistantMsg('user', prompt, DEVICE_NAME, true);
+
+      await refreshAssemblyModel(false);
+      const summaryLines = [];
+
+      // Split compound prompts ONLY across action boundaries (e.g. "Ghost A and B and zoom to C")
+      const clauses = prompt.split(/\s+(?:then|;|,\s*(?=(?:zoom|focus|isolate|ghost|hide|show|measure|set|drill|cut|add|create)\b)|and\s+(?=(?:zoom|focus|isolate|ghost|hide|show|measure|set|drill|cut|add|create)\b))\s*/i);
+      let anyHandled = false;
+      for (const cl of clauses) {
+        const ok = await executeSmartLocalCadClause(cl, summaryLines);
+        if (ok) anyHandled = true;
+      }
+
+      if (anyHandled) {
+        appendAssistantMsg('assistant', summaryLines.join('\n'), 'solidcraft-kernel', true);
+        await autoSaveOpfsQuiet();
+        return;
+      }
+
+      // Try Gemini 2.5 Flash CAD Agent if API key configured
+      try {
+        const gemReply = await callGeminiCadAgent(prompt);
+        if (gemReply) {
+          appendAssistantMsg('assistant', gemReply, 'gemini-2.5', true);
+          await autoSaveOpfsQuiet();
+          return;
+        }
+      } catch (_) {}
+
+      // Helpful fallback with exact body names from the live open assembly
+      const sampleNames = assemblyState.bodies.slice(0, 5).map(b => `\`${b.name}\``).join(', ');
+      appendAssistantMsg(
+        'assistant',
+        `Queued in synced Assistant history. Try direct B-Rep commands on **${activeDriveFile}** (${sampleNames}):\n• \`Ghost Al_3DPrint and Tube_26x24\`\n• \`Isolate ChargingSledBody\` or \`Zoom to BoltCamHandle\`\n• \`cube_size = 55 mm\` or \`Drill 8mm hole in TestCube\`\n*(Or add a Gemini API key in **☁ Sync** for open-ended generative modeling.)*`,
+        'studio',
+        true
+      );
+    };
+
+    window.submitAssistantForm = function() {
+      const inp = document.getElementById('assistantInput');
+      if (!inp.value.trim()) return;
+      const val = inp.value;
+      inp.value = '';
+      window.runAssistantPrompt(val);
+    };
+
+    window.toggleVoiceInput = function() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        appendAssistantMsg('assistant', 'Voice dictation uses your keyboard mic on this browser.', 'studio', false);
+        return;
+      }
+      const rec = new SR();
+      rec.lang = 'en-US';
+      const btn = document.getElementById('btnVoiceMic');
+      btn.classList.add('active');
+      rec.onresult = (e) => {
+        const txt = e.results?.[0]?.[0]?.transcript || '';
+        if (txt) window.runAssistantPrompt(txt);
+      };
+      rec.onend = () => btn.classList.remove('active');
+      rec.onerror = () => btn.classList.remove('active');
+      rec.start();
+    };
+
+    // --- Local + Cross-Device Persistence (Phone ↔ Laptop ↔ Antigravity) ---
+    function loadLocalWorkspaceState() {
+      try { return JSON.parse(localStorage.getItem(STATE_STORAGE_KEY) || 'null'); } catch (_) { return null; }
+    }
+
+    function checkpointWorkspaceState(pushRemote = false) {
+      const snap = {
+        version: 3,
+        updated_at: new Date().toISOString(),
+        updated_by: DEVICE_NAME,
+        activeDriveFile,
+        liveCam,
+        isolated: assemblyState.isolated,
+        hidden: assemblyState.hidden,
+        ghosted: assemblyState.ghosted,
+        messages: assistantMessages.slice(-80),
+      };
+      try { localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(snap)); } catch (_) {}
+      idbSet(STATE_STORAGE_KEY, snap);
+      if (pushRemote) pushCloudState(snap).catch(() => {});
+    }
+
+    async function autoSaveOpfsQuiet() {
+      if (!scApi || !activeDriveFile) return;
+      try {
+        const targetName = activeDriveFile.endsWith('.sc') ? activeDriveFile : `${activeDriveFile}.sc`;
+        await scApi.execute('file.save_as', { path: `/opfs/${targetName}`, overwrite: true, cache: true });
+      } catch (_) {}
+    }
+
+    async function pullCloudState(manual = false) {
+      const creds = loadSyncCreds();
+      if (!creds.ghToken) {
+        if (manual) document.getElementById('syncStatusLabel').textContent = 'Add a GitHub token for mikemccrone/m_dev-cad-sync to enable live cloud sync.';
+        return;
+      }
+      try {
+        const r = await nativeFetch(`https://api.github.com/repos/${SYNC_REPO}/contents/studio_state.json`, {
+          headers: { Authorization: `Bearer ${creds.ghToken}`, Accept: 'application/vnd.github+json' },
+          cache: 'no-store',
+        });
+        if (!r.ok) return;
+        const meta = await r.json();
+        ghLastSha = meta.sha || ghLastSha;
+        const decoded = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(meta.content.replace(/\s/g, '')), c => c.charCodeAt(0))));
+        if (Array.isArray(decoded.messages)) {
+          const byId = new Map();
+          for (const m of assistantMessages) byId.set(m.id || `${m.ts}_${m.text}`, m);
+          for (const m of decoded.messages) byId.set(m.id || `${m.ts}_${m.text}`, m);
+          const merged = Array.from(byId.values()).sort((a, b) => (a.ts || 0) - (b.ts || 0)).slice(-80);
+          if (merged.length !== assistantMessages.length) {
+            assistantMessages = merged;
+            renderAssistantLog();
+          }
+        }
+        document.getElementById('syncStatusLabel').textContent = `✓ Synced with ${SYNC_REPO} (${new Date().toLocaleTimeString()}).`;
+      } catch (_) {}
+    }
+
+    async function pushCloudState(snap, keepalive = false) {
+      const creds = loadSyncCreds();
+      if (!creds.ghToken) return;
+      try {
+        if (!ghLastSha) {
+          const r0 = await nativeFetch(`https://api.github.com/repos/${SYNC_REPO}/contents/studio_state.json`, {
+            headers: { Authorization: `Bearer ${creds.ghToken}`, Accept: 'application/vnd.github+json' },
+          });
+          if (r0.ok) ghLastSha = (await r0.json()).sha || '';
+        }
+        const payload = {
+          version: 2,
+          updated_at: snap.updated_at,
+          updated_by: DEVICE_NAME,
+          active_file: snap.activeDriveFile,
+          drive_file_id: '11vDu2LfEKZuofEc5GaTHeq8X7o5eW5K-',
+          camera: snap.liveCam,
+          visibility: { isolated: snap.isolated, hidden: snap.hidden, ghosted: snap.ghosted },
+          messages: snap.messages,
+        };
+        const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
+        let bin = '';
+        bytes.forEach(b => { bin += String.fromCharCode(b); });
+        const putResp = await nativeFetch(`https://api.github.com/repos/${SYNC_REPO}/contents/studio_state.json`, {
+          method: 'PUT',
+          keepalive,
+          headers: {
+            Authorization: `Bearer ${creds.ghToken}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            message: `Sync from ${DEVICE_NAME}`,
+            content: btoa(bin),
+            ...(ghLastSha ? { sha: ghLastSha } : {}),
+          }),
+        });
+        if (putResp.ok) {
+          const j = await putResp.json();
+          ghLastSha = j?.content?.sha || ghLastSha;
+        }
+      } catch (_) {}
+    }
+
+    window.saveSyncCredentials = async function() {
+      const creds = {
+        ghToken: document.getElementById('ghSyncTokenInp').value.trim(),
+        geminiKey: document.getElementById('geminiKeyInp').value.trim(),
+        gdriveToken: document.getElementById('gdriveTokenInp').value.trim(),
+      };
+      localStorage.setItem(SYNC_CREDS_STORAGE, JSON.stringify(creds));
+      await idbSet(SYNC_CREDS_STORAGE, creds);
+      document.getElementById('syncStatusLabel').textContent = '✓ Saved credentials locally.';
+      await pullCloudState(true);
+      checkpointWorkspaceState(true);
+    };
+
+    window.copyPairingLink = async function() {
+      const creds = loadSyncCreds();
+      const params = new URLSearchParams();
+      if (vaultKeyB64) params.set('vk', vaultKeyB64);
+      if (creds.ghToken) params.set('gh', creds.ghToken);
+      if (creds.geminiKey) params.set('gem', creds.geminiKey);
+      const url = `${location.origin}${location.pathname}#${params.toString()}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        document.getElementById('syncStatusLabel').textContent = '✓ Copied pairing URL! Open it on your Phone or Laptop to pair Google Drive & Assistant.';
+      } catch (_) {
+        prompt('Copy Pairing URL:', url);
+      }
+    };
+
+    // --- Android Minimize / Background Resume Lifecycle (Zero Reload, Instant Checkpoint) ---
+    function startSyncHeartbeat() {
+      if (syncTimer) clearInterval(syncTimer);
+      syncTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') pullCloudState(false);
+      }, 18000);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+        checkpointWorkspaceState(false);
+        const snap = loadLocalWorkspaceState();
+        if (snap) pushCloudState(snap, true);
+        autoSaveOpfsQuiet();
+      } else if (document.visibilityState === 'visible') {
+        // Gentle repaint on Android wake without reloading WASM!
+        window.dispatchEvent(new Event('resize'));
+        if (scApi) commitCamera(liveCam);
+        pullCloudState(false);
+        startSyncHeartbeat();
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      checkpointWorkspaceState(false);
+      autoSaveOpfsQuiet();
+    });
+
+    // --- WASM Loader with Immediate 189 MB JS Buffer Release ---
+    let cachedWasmBytes = null;
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async function(...args) {
+      const urlStr = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+      if (urlStr.endsWith(WASM_FILENAME)) {
+        if (cachedWasmBytes) {
+          return new Response(cachedWasmBytes, { headers: { 'Content-Type': 'application/wasm' } });
+        }
+        try {
+          const cache = await caches.open(WASM_CACHE_NAME);
+          const hit = await cache.match(WASM_FILENAME);
+          if (hit) return hit;
+        } catch (_) {}
+      }
+      return nativeFetch(...args);
+    };
+
+    async function loadWasmBytesWithCache() {
+      try {
+        if ('caches' in window) {
+          const cache = await caches.open(WASM_CACHE_NAME);
+          const hit = await cache.match(WASM_FILENAME);
+          if (hit) {
+            setProgress(90, 'Loading cached SolidCraft engine from device…');
+            const buf = await hit.arrayBuffer();
+            if (buf && buf.byteLength > 100_000_000) return buf;
+          }
+        }
+      } catch (_) {}
+
+      const mf = await nativeFetch('./wasm/manifest.json').then(r => r.json());
+      const totalBytes = mf.compressed_bytes || 67000000;
+      const loadedPerPart = new Array(mf.parts.length).fill(0);
+
+      const updateDl = () => {
+        const sum = loadedPerPart.reduce((a, b) => a + b, 0);
+        const pct = Math.min(82, Math.round((sum / totalBytes) * 82));
+        setProgress(pct, `Downloading CAD Engine: ${(sum / 1048576).toFixed(1)} / ${(totalBytes / 1048576).toFixed(1)} MB`);
+      };
+
+      const chunks = await Promise.all(mf.parts.map(async (part, idx) => {
+        const resp = await nativeFetch(`./${part.file}`);
+        if (!resp.ok) throw new Error(`Chunk ${part.file} HTTP ${resp.status}`);
+        if (!resp.body) {
+          const ab = await resp.arrayBuffer();
+          loadedPerPart[idx] = ab.byteLength;
+          updateDl();
+          return new Uint8Array(ab);
+        }
+        const reader = resp.body.getReader();
+        const pieces = [];
+        let len = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          pieces.push(value);
+          len += value.byteLength;
+          loadedPerPart[idx] = len;
+          updateDl();
+        }
+        const out = new Uint8Array(len);
+        let off = 0;
+        for (const p of pieces) { out.set(p, off); off += p.byteLength; }
+        return out;
+      }));
+
+      setProgress(87, 'Decompressing Rust B-Rep Kernel…');
+      const gzBlob = new Blob(chunks, { type: 'application/gzip' });
+      const decompressedStream = gzBlob.stream().pipeThrough(new DecompressionStream('gzip'));
+      const wasmBuf = await new Response(decompressedStream).arrayBuffer();
+
+      try {
+        if ('caches' in window) {
+          const cache = await caches.open(WASM_CACHE_NAME);
+          await cache.put(WASM_FILENAME, new Response(wasmBuf.slice(0), { headers: { 'Content-Type': 'application/wasm' } }));
+        }
+      } catch (_) {}
+      return wasmBuf;
+    }
+
     async function boot() {
       bindMobileGestures();
+      await resolveStartupCredentials();
+
+      // Restore local Assistant conversation immediately before WASM even finishes booting!
+      const savedLocal = loadLocalWorkspaceState() || (await idbGet(STATE_STORAGE_KEY));
+      if (savedLocal && Array.isArray(savedLocal.messages) && savedLocal.messages.length) {
+        assistantMessages = savedLocal.messages;
+        renderAssistantLog();
+      }
+
       try {
-        const wasmBytes = await loadWasmBytesWithCache();
-        setProgress(95, 'Starting SolidCraft WebGPU / WebGL2 UI…');
+        let wasmBytes = await loadWasmBytesWithCache();
+        cachedWasmBytes = wasmBytes;
+        setProgress(94, 'Initializing SolidCraft Viewport…');
         const mod = await import(JS_FILENAME);
         const wasm = await mod.default({ module_or_path: wasmBytes });
+        // Free 189 MB duplicate JS ArrayBuffer immediately so Android never evicts backgrounded app!
+        wasmBytes = null;
+        cachedWasmBytes = null;
+
         window.wasmBindings = mod;
         dispatchEvent(new CustomEvent('TrunkApplicationStarted', { detail: { wasm } }));
 
-        for (let i = 0; i < 200; i++) {
+        for (let i = 0; i < 220; i++) {
           if (window.solidcraft) { scApi = window.solidcraft; break; }
           await new Promise(r => setTimeout(r, 80));
         }
@@ -874,28 +2368,14 @@
           if (window.innerWidth < 900) {
             try { await scApi.execute('view.layout', { mode: 'compact' }); } catch (_) {}
             try { await scApi.execute('view.ribbon_tabs_only', { on: true }); } catch (_) {}
-            try { await scApi.execute('view.browser', { visible: false }); } catch (_) {}
           }
-          const savedRaw = localStorage.getItem(AUTOSAVE_KEY);
-          let restored = false;
-          if (savedRaw) {
-            try {
-              const saved = JSON.parse(savedRaw);
-              if (saved && saved.text) {
-                activeDesignName = saved.name || 'SavedPart';
-                await scApi.request('document.import', { text: saved.text, name: activeDesignName });
-                restored = true;
-              }
-            } catch (_) {}
-          }
-          if (!restored) {
-            await runBatchCommands(PRESETS.optics_housing.commands, { reset: true, name: PRESETS.optics_housing.name });
-          }
-          const isoRes = await scApi.execute('view.isometric', {});
-          if (isoRes && isoRes.camera) liveCam = { ...liveCam, ...isoRes.camera };
-          await window.fitAndSyncCamera();
+          // Hide SolidCraft's tiny desktop tree by default because our mobile-friendly 🧩 Assembly tab handles parts cleanly!
+          try { await scApi.execute('view.browser', { visible: false }); } catch (_) {}
+
+          await hydrateCatalogAndOpenDefault(false);
           await window.setTouchMode('orbit');
-          setInterval(saveAutosave, 6000);
+          pullCloudState(false);
+          startSyncHeartbeat();
         }
 
         setProgress(100, 'Ready!');
