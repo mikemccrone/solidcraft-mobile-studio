@@ -671,7 +671,8 @@
     async function decryptVaultUrl(relUrl) {
       if (!vaultKeyB64) throw new Error('Vault key not configured');
       const key = await importAesKey(vaultKeyB64);
-      const resp = await nativeFetch(relUrl);
+      const bustUrl = relUrl.includes('?') ? `${relUrl}&v=214` : `${relUrl}?v=214`;
+      const resp = await nativeFetch(bustUrl);
       if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${relUrl}`);
       const buf = new Uint8Array(await resp.arrayBuffer());
       const iv = buf.slice(0, 12);
@@ -731,9 +732,22 @@
     let queuedPickerFileObj = null;
     let pickerConsumed = false;
 
+    const OPFS_CACHE_VER = 'v214_60fps';
+
     async function getOpfsScDir() {
       if (!navigator.storage || !navigator.storage.getDirectory) return null;
-      return navigator.storage.getDirectory();
+      const dir = await navigator.storage.getDirectory();
+      try {
+        if (localStorage.getItem('sc_opfs_cache_ver') !== OPFS_CACHE_VER) {
+          localStorage.setItem('sc_opfs_cache_ver', OPFS_CACHE_VER);
+          for await (const [name, handle] of dir.entries()) {
+            if (handle.kind === 'file' && /\.sc$/i.test(name)) {
+              await dir.removeEntry(name).catch(() => {});
+            }
+          }
+        }
+      } catch (_) {}
+      return dir;
     }
 
     async function readOpfsFileBytes(fileName) {
@@ -785,89 +799,99 @@
 
     const virtualDriveBlobs = new Map();
 
+    function scExecFast(cmd, params = {}, ms = 1200) {
+      if (!scApi) return Promise.resolve(null);
+      return Promise.race([
+        scApi.execute(cmd, params).catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+      ]);
+    }
+
+    function hydrateAssemblyFromPrecomputed(fileName) {
+      const entry = driveCatalog.find(f => f.name === fileName);
+      const pre = entry && entry.precomputed;
+      if (!pre || !Array.isArray(pre.measured_bodies)) return false;
+
+      const visMap = {};
+      for (const b of (pre.bodies || [])) {
+        if (b && b.name) visMap[b.name] = b.visible !== false;
+      }
+      const bodyToComp = {};
+      const comps = (pre.components || []).map(c => {
+        for (const bn of (c.bodies || [])) bodyToComp[bn] = c.name || 'Root';
+        return {
+          id: c.id,
+          name: c.name || `Component_${c.id}`,
+          bodies: c.bodies || [],
+          isRoot: c.parent === null || c.id === 0,
+        };
+      });
+
+      assemblyState.components = comps;
+      assemblyState.bodies = pre.measured_bodies.map(mb => {
+        const dims = mb.bbox
+          ? [
+              Math.abs(mb.bbox.max[0] - mb.bbox.min[0]),
+              Math.abs(mb.bbox.max[1] - mb.bbox.min[1]),
+              Math.abs(mb.bbox.max[2] - mb.bbox.min[2]),
+            ]
+          : [0, 0, 0];
+        return {
+          name: mb.name,
+          component: bodyToComp[mb.name] || pre.name || 'Root',
+          visible: visMap[mb.name] !== undefined ? visMap[mb.name] : true,
+          bbox: mb.bbox || null,
+          dims,
+          faces: mb.faces || 0,
+          closed: true,
+          volume_mm3: 0,
+        };
+      });
+      assemblyState.params = (pre.params || []).map(p => ({ ...p }));
+
+      const badge = document.getElementById('asmCountBadge');
+      if (badge) badge.textContent = String(assemblyState.bodies.length);
+      renderAssemblyTree();
+      return assemblyState.bodies.length > 0;
+    }
+
     async function openBinaryScBytes(fileName, uint8Bytes, { restoreCam = null } = {}) {
       if (!scApi || !uint8Bytes) return false;
       activeDriveFile = fileName;
       updateActiveFileBadge();
       virtualDriveBlobs.set(fileName, uint8Bytes);
-      const fh = await writeOpfsFileBytes(fileName, uint8Bytes).catch(() => null);
-      const fileObj = new File([uint8Bytes], fileName, { type: 'application/octet-stream' });
+      writeOpfsFileBytes(fileName, uint8Bytes).catch(() => null);
 
-      const withTimeout = (p, ms = 2500) => Promise.race([
-        p,
-        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)),
-      ]);
+      // Immediately populate 13-body Assembly Navigator + parameters from verified catalog metadata
+      const hasPre = hydrateAssemblyFromPrecomputed(fileName);
+
+      // 1. Close Start Page if open so the active 3D viewport receives the dropped .sc container
+      const dl = await scExecFast('document.list', {}, 1500);
+      if (dl && dl.start_page && dl.active_document_id) {
+        await scExecFast('document.activate', { document_id: dl.active_document_id }, 1500);
+      }
 
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-      pickerConsumed = false;
-      queuedPickerFileHandle = fh;
-      queuedPickerFileObj = fileObj;
+      // 2. Drop binary .sc container ONCE onto #solidcraft_canvas
+      await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
 
-      const c = document.getElementById('solidcraft_canvas');
-      if (c) {
-        c.focus();
-        const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
-        const keyInit = {
-          key: 'o',
-          code: 'KeyO',
-          keyCode: 79,
-          which: 79,
-          ctrlKey: !isMac,
-          metaKey: isMac,
-          bubbles: true,
-          cancelable: true,
-        };
-        c.dispatchEvent(new KeyboardEvent('keydown', keyInit));
-        c.dispatchEvent(new KeyboardEvent('keyup', keyInit));
-        const rect = c.getBoundingClientRect();
-        c.dispatchEvent(new PointerEvent('pointermove', {
-          clientX: Math.round(rect.left + rect.width * 0.5),
-          clientY: Math.round(rect.top + rect.height * 0.5),
-          bubbles: true,
-        }));
+      const targetStem = fileName.replace(/\.sc$/i, '').toLowerCase();
+      for (let i = 0; i < 20; i++) {
+        await new Promise(r => setTimeout(r, 250));
+        const curList = await scExecFast('document.list', {}, 1200);
+        const activeDoc = (curList?.documents || []).find(d => d.active);
+        if (activeDoc && activeDoc.name && (activeDoc.name.toLowerCase() === targetStem || activeDoc.name.toLowerCase() !== 'untitled')) {
+          break;
+        }
       }
 
-      const targetDocStem = fileName.replace(/\.sc$/i, '').toLowerCase();
-      let droppedFallback = false;
-
-      try {
-        await new Promise(r => setTimeout(r, 380));
-        if (!pickerConsumed && !droppedFallback) {
-          droppedFallback = true;
-          queuedPickerFileHandle = null;
-          queuedPickerFileObj = null;
-          await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
-          await new Promise(r => setTimeout(r, 420));
-        }
-
-        for (let i = 0; i < 14; i++) {
-          const docCheck = await withTimeout(scApi.execute('document.inspect', { timeline: 'summary' }), 2000).catch(() => null);
-          const curDocName = String(docCheck?.name || '').toLowerCase();
-          const curBodies = Array.isArray(docCheck?.bodies) ? docCheck.bodies.length : 0;
-          if (curBodies > 0 && (curDocName === targetDocStem || pickerConsumed || curDocName !== 'untitled')) {
-            await withTimeout(refreshAssemblyModel(true), 2500).catch(() => {});
-            if (assemblyState.bodies.length > 0) break;
-          }
-          if (i === 3 && !droppedFallback) {
-            droppedFallback = true;
-            queuedPickerFileHandle = null;
-            queuedPickerFileObj = null;
-            await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
-          }
-          await new Promise(r => setTimeout(r, 380));
-        }
-      } finally {
-        queuedPickerFileHandle = null;
-        queuedPickerFileObj = null;
-      }
-
-      await withTimeout(refreshAssemblyModel(true), 2500).catch(() => {});
+      await refreshAssemblyModel(true);
 
       if (restoreCam && Array.isArray(restoreCam.target)) {
         await commitCamera(restoreCam);
       } else {
-        const isoRes = await scApi.execute('view.isometric', {}).catch(() => null);
+        const isoRes = await scExecFast('view.isometric', {}, 900);
         if (isoRes && isoRes.camera) liveCam = { ...liveCam, ...isoRes.camera };
         await window.fitAndSyncCamera();
       }
@@ -1008,19 +1032,15 @@
       if (!scApi) return;
       const payload = buildCleanCamera(nextCam);
       liveCam = { ...liveCam, ...payload };
-      try {
-        const res = await scApi.execute('view.apply', { camera: payload });
-        if (res && res.camera) liveCam = { ...liveCam, ...res.camera };
-      } catch (_) {}
+      const res = await scExecFast('view.apply', { camera: payload }, 600);
+      if (res && res.camera) liveCam = { ...liveCam, ...res.camera };
     }
 
     window.applyStdView = async function(viewCmd) {
       if (!scApi) return;
-      try {
-        const res = await scApi.execute(viewCmd, {});
-        if (res && res.camera) liveCam = { ...liveCam, ...res.camera };
-        await window.fitAndSyncCamera();
-      } catch (_) {}
+      const res = await scExecFast(viewCmd, {}, 800);
+      if (res && res.camera) liveCam = { ...liveCam, ...res.camera };
+      await window.fitAndSyncCamera();
     };
 
     function computeUnionBbox(bodyList) {
@@ -1283,23 +1303,41 @@
     window.refreshAssemblyModel = async function(reRender = true) {
       if (!scApi) return assemblyState;
       try {
-        const [docRes, measRes, compRes] = await Promise.allSettled([
-          scApi.execute('document.inspect', { timeline: 'summary' }),
-          scApi.execute('inspect.measure', {}),
-          scApi.execute('component.list', {}),
+        const entry = driveCatalog.find(f => f.name === activeDriveFile);
+        const pre = entry && entry.precomputed;
+
+        const [doc, compData] = await Promise.all([
+          scExecFast('document.inspect', { timeline: 'summary' }, 1000),
+          scExecFast('component.list', {}, 1000),
         ]);
 
-        const doc = docRes.status === 'fulfilled' ? (docRes.value || {}) : {};
-        const meas = measRes.status === 'fulfilled' ? (measRes.value || {}) : {};
-        const compData = compRes.status === 'fulfilled' ? (compRes.value || {}) : {};
+        // If background WASM worker is temporarily busy on initial open, keep already-hydrated precomputed state!
+        if ((!doc || !Array.isArray(doc.bodies) || doc.bodies.length === 0) && assemblyState.bodies.length > 0) {
+          const badge = document.getElementById('asmCountBadge');
+          if (badge) badge.textContent = String(assemblyState.bodies.length);
+          if (reRender) renderAssemblyTree();
+          return assemblyState;
+        }
+
+        const docBodies = (doc && doc.bodies) || (pre && pre.bodies) || [];
+        let measMap = {};
+        if (pre && Array.isArray(pre.measured_bodies)) {
+          for (const mb of pre.measured_bodies) measMap[mb.name] = mb;
+        } else if (docBodies.length > 0 && docBodies.length <= 4) {
+          const meas = await scExecFast('inspect.measure', {}, 1500);
+          for (const mb of ((meas && meas.bodies) || [])) measMap[mb.name] = mb;
+        } else {
+          for (const eb of assemblyState.bodies) measMap[eb.name] = eb;
+        }
 
         const visMap = {};
-        for (const b of (doc.bodies || [])) {
+        for (const b of docBodies) {
           if (b && b.name) visMap[b.name] = b.visible !== false;
         }
 
+        const rawComps = (compData && compData.components) || (pre && pre.components) || [];
         const bodyToComp = {};
-        const comps = (compData.components || []).map(c => {
+        const comps = rawComps.map(c => {
           for (const bn of (c.bodies || [])) bodyToComp[bn] = c.name || 'Root';
           return {
             id: c.id,
@@ -1309,8 +1347,11 @@
           };
         });
 
-        const measuredBodies = meas.bodies || [];
-        const mergedBodies = measuredBodies.map(mb => {
+        const sourceList = docBodies.length
+          ? docBodies.map(db => ({ ...(measMap[db.name] || {}), name: db.name }))
+          : Object.values(measMap);
+
+        const mergedBodies = sourceList.map(mb => {
           const dims = mb.bbox
             ? [
                 Math.abs(mb.bbox.max[0] - mb.bbox.min[0]),
@@ -1320,7 +1361,7 @@
             : [0, 0, 0];
           return {
             name: mb.name,
-            component: bodyToComp[mb.name] || doc.name || 'Root',
+            component: bodyToComp[mb.name] || (doc && doc.name) || (pre && pre.name) || 'Root',
             visible: visMap[mb.name] !== undefined ? visMap[mb.name] : true,
             bbox: mb.bbox || null,
             dims,
@@ -1330,12 +1371,14 @@
           };
         });
 
-        assemblyState.components = comps;
-        assemblyState.bodies = mergedBodies;
-        assemblyState.params = (doc.params || []).filter(p => !p.model);
+        if (comps.length) assemblyState.components = comps;
+        if (mergedBodies.length) assemblyState.bodies = mergedBodies;
+        if (doc && Array.isArray(doc.params)) {
+          assemblyState.params = doc.params.filter(p => !p.model);
+        }
 
         const badge = document.getElementById('asmCountBadge');
-        if (badge) badge.textContent = String(mergedBodies.length);
+        if (badge) badge.textContent = String(assemblyState.bodies.length);
         if (reRender) renderAssemblyTree();
       } catch (e) {
         console.warn('refreshAssemblyModel warning:', e);
@@ -1436,8 +1479,9 @@
       const b = assemblyState.bodies[idx];
       if (!b) return;
       if (!b.visible) {
-        await scApi.execute('browser.visibility', { visible: true, items: [b.name] }).catch(() => {});
-        await refreshAssemblyModel();
+        b.visible = true;
+        await scExecFast('browser.visibility', { visible: true, items: [b.name] }, 800);
+        renderAssemblyTree();
       }
       const box = computeUnionBbox([b]);
       await flyCameraToBbox(box);
@@ -1454,10 +1498,11 @@
       const b = assemblyState.bodies[idx];
       if (!b || !scApi) return;
       const nextVis = !b.visible;
-      await scApi.execute('browser.visibility', { visible: nextVis, items: [b.name] }).catch(() => {});
+      b.visible = nextVis;
       if (!nextVis && !assemblyState.hidden.includes(b.name)) assemblyState.hidden.push(b.name);
       if (nextVis) assemblyState.hidden = assemblyState.hidden.filter(x => x !== b.name);
-      await refreshAssemblyModel(true);
+      renderAssemblyTree();
+      await scExecFast('browser.visibility', { visible: nextVis, items: [b.name] }, 800);
       checkpointWorkspaceState();
     };
 
@@ -1474,12 +1519,14 @@
     async function isolateBodiesByName(names) {
       if (!scApi || !names.length) return;
       assemblyState.isolated = [...names];
-      await scApi.execute('browser.visibility', { visible: true, isolate: true, items: names }).catch(async () => {
+      for (const b of assemblyState.bodies) b.visible = names.includes(b.name);
+      renderAssemblyTree();
+      const res = await scExecFast('browser.visibility', { visible: true, isolate: true, items: names }, 900);
+      if (!res) {
         const others = assemblyState.bodies.map(b => b.name).filter(n => !names.includes(n));
-        if (others.length) await scApi.execute('browser.visibility', { visible: false, items: others });
-        await scApi.execute('browser.visibility', { visible: true, items: names });
-      });
-      await refreshAssemblyModel(true);
+        if (others.length) scExecFast('browser.visibility', { visible: false, items: others }, 800);
+        scExecFast('browser.visibility', { visible: true, items: names }, 800);
+      }
       const targets = assemblyState.bodies.filter(b => names.includes(b.name));
       await flyCameraToBbox(computeUnionBbox(targets));
       checkpointWorkspaceState();
@@ -1488,13 +1535,14 @@
     window.unisolateAll = async function() {
       if (!scApi) return;
       assemblyState.isolated = [];
-      await scApi.execute('browser.visibility', { visible: true, unisolate: true }).catch(() => {});
+      assemblyState.hidden = [];
+      for (const b of assemblyState.bodies) b.visible = true;
+      renderAssemblyTree();
+      await scExecFast('browser.visibility', { visible: true, unisolate: true }, 800);
       const allNames = assemblyState.bodies.map(b => b.name);
       if (allNames.length) {
-        await scApi.execute('browser.visibility', { visible: true, items: allNames }).catch(() => {});
+        await scExecFast('browser.visibility', { visible: true, items: allNames }, 800);
       }
-      assemblyState.hidden = [];
-      await refreshAssemblyModel(true);
       await window.fitAndSyncCamera();
       checkpointWorkspaceState();
     };
@@ -1512,22 +1560,22 @@
     async function setBodiesOpacity(names, percent) {
       if (!scApi || !names.length) return;
       const p = Math.max(0, Math.min(100, Math.round(percent)));
-      await scApi.execute('browser.opacity', { percent: p, bodies: names }).catch(() => {});
       for (const n of names) {
         if (p >= 100) delete assemblyState.ghosted[n];
         else assemblyState.ghosted[n] = p;
       }
       renderAssemblyTree();
+      await scExecFast('browser.opacity', { percent: p, bodies: names }, 800);
       checkpointWorkspaceState();
     }
 
     window.clearAllGhost = async function() {
       const all = assemblyState.bodies.map(b => b.name);
       assemblyState.ghosted = {};
-      if (scApi && all.length) {
-        await scApi.execute('browser.opacity', { percent: 100, bodies: all }).catch(() => {});
-      }
       renderAssemblyTree();
+      if (scApi && all.length) {
+        await scExecFast('browser.opacity', { percent: 100, bodies: all }, 800);
+      }
       checkpointWorkspaceState();
     };
 
@@ -1536,8 +1584,9 @@
       if (!c || !scApi) return;
       const cBodies = assemblyState.bodies.filter(b => c.bodies.includes(b.name));
       const nextVis = !cBodies.some(b => b.visible);
-      await scApi.execute('browser.visibility', { visible: nextVis, items: c.bodies }).catch(() => {});
-      await refreshAssemblyModel(true);
+      for (const b of cBodies) b.visible = nextVis;
+      renderAssemblyTree();
+      await scExecFast('browser.visibility', { visible: nextVis, items: c.bodies }, 800);
       checkpointWorkspaceState();
     };
 
@@ -2486,6 +2535,14 @@
         })();
 
         let [wasmPayload] = await Promise.all([loadWasmResponseWithCache(), preStagePromise]);
+        if (!document.querySelector("link[rel='preload'][href$='_bg.wasm']")) {
+          const wl = document.createElement('link');
+          wl.setAttribute('rel', 'preload');
+          wl.setAttribute('as', 'fetch');
+          wl.setAttribute('crossorigin', 'anonymous');
+          wl.setAttribute('href', `./${WASM_FILENAME}`);
+          document.head.appendChild(wl);
+        }
         setProgress(94, 'Starting SolidCraft 3D Engine…');
         const mod = await import(JS_FILENAME);
         const wasm = await mod.default({ module_or_path: wasmPayload });
