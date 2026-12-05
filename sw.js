@@ -1,6 +1,6 @@
-// SolidCraft Mobile Studio v2.0 Persistent PWA Service Worker
-// Never calls client.navigate() or unregister() so backgrounded Android WebAPKs resume instantly without reloading.
-const STATIC_CACHE = 'solidcraft-studio-static-v205';
+// SolidCraft Mobile Studio v2.06 Persistent PWA Service Worker
+// Caches immutable WASM/JS/vault assets for instant offline wake while never serving stale HTML when online.
+const STATIC_CACHE = 'solidcraft-studio-static-v206';
 const WASM_CACHE = 'solidcraft-mobile-wasm-v2';
 
 self.addEventListener('install', () => {
@@ -20,9 +20,7 @@ self.addEventListener('activate', (event) => {
     await self.clients.claim();
     if (purgedLegacyV1) {
       const clients = await self.clients.matchAll({ type: 'window' });
-      for (const c of clients) {
-        c.navigate(c.url).catch(() => {});
-      }
+      for (const c of clients) c.navigate(c.url).catch(() => {});
     }
   })());
 });
@@ -32,8 +30,9 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-
   const path = url.pathname;
+  if (path.includes('virtual_drive/')) return;
+
   const isImmutableAsset =
     path.includes('/wasm/') ||
     path.endsWith('.wasm') ||
@@ -50,29 +49,26 @@ self.addEventListener('fetch', (event) => {
       const hit = await cache.match(req);
       if (hit) return hit;
       const resp = await fetch(req);
-      if (resp && resp.ok) {
-        cache.put(req, resp.clone()).catch(() => {});
-      }
+      if (resp && resp.ok) cache.put(req, resp.clone()).catch(() => {});
       return resp;
     })());
     return;
   }
 
-  // Network-first with fast offline fallback for HTML, manifest, catalog.enc, and assistant_seed.enc
-  event.respondWith((async () => {
-    const cache = await caches.open(STATIC_CACHE);
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 3500);
-      const fresh = await fetch(req, { signal: ctrl.signal, cache: 'no-cache' });
-      clearTimeout(timer);
-      if (fresh && fresh.ok) {
-        cache.put(req, fresh.clone()).catch(() => {});
-        return fresh;
-      }
-    } catch (_) {}
-    const cached = await cache.match(req) || (req.mode === 'navigate' ? await cache.match('./index.html') : null);
-    if (cached) return cached;
-    return fetch(req);
-  })());
+  // HTML / manifest: always fetch fresh from network first; fall back to cache ONLY if offline
+  if (req.mode === 'navigate' || path.endsWith('.html') || path.endsWith('/')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(STATIC_CACHE);
+      try {
+        const fresh = await fetch(req, { cache: 'no-store' });
+        if (fresh && fresh.ok) {
+          cache.put('./index.html', fresh.clone()).catch(() => {});
+          return fresh;
+        }
+      } catch (_) {}
+      const cached = await cache.match('./index.html');
+      if (cached) return cached;
+      return fetch(req);
+    })());
+  }
 });
