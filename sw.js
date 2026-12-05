@@ -10,12 +10,20 @@ self.addEventListener('install', () => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
+    let purgedLegacyV1 = false;
     for (const k of keys) {
       if (k !== STATIC_CACHE && k !== WASM_CACHE) {
+        if (k.startsWith('solidcraft-app')) purgedLegacyV1 = true;
         await caches.delete(k);
       }
     }
     await self.clients.claim();
+    if (purgedLegacyV1) {
+      const clients = await self.clients.matchAll({ type: 'window' });
+      for (const c of clients) {
+        c.navigate(c.url).catch(() => {});
+      }
+    }
   })());
 });
 
