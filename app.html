@@ -417,17 +417,17 @@
       </div>
 
       <div id="touchCamBar">
-        <button class="m-btn active" id="btnModeOrbit" data-tmode="orbit" onclick="setTouchMode('orbit')">🔄 Orbit</button>
-        <button class="m-btn" id="btnModePan" data-tmode="pan" onclick="setTouchMode('pan')">✋ Pan</button>
-        <button class="m-btn" id="btnModePick" data-tmode="pick" onclick="setTouchMode('pick')">👆 Pick</button>
-        <button class="m-btn" id="btnModeMagnify" data-tmode="uizoom" onclick="setTouchMode('uizoom')">🔍 UI</button>
-        <button class="m-btn" id="btnZoomIn" onclick="zoomByFactor(1.42)" title="Zoom In">＋</button>
-        <button class="m-btn" id="btnZoomOut" onclick="zoomByFactor(0.70)" title="Zoom Out">－</button>
-        <button class="m-btn" id="btnFit" onclick="fitAndSyncCamera()">Fit</button>
-        <button class="m-btn" onclick="applyStdView('view.isometric')">Iso</button>
-        <button class="m-btn" onclick="applyStdView('view.top')">Top</button>
-        <button class="m-btn" onclick="execCmd('edit.undo')">↩</button>
-        <button class="m-btn drive-btn" id="btnDriveOpen" onclick="openDriveModal('drive')">☁ Drive</button>
+        <button class="m-btn active" id="btnModeOrbit" data-tmode="orbit" onclick="setTouchMode('orbit')" style="padding:5px 6px">🔄 Orbit</button>
+        <button class="m-btn" id="btnModePan" data-tmode="pan" onclick="setTouchMode('pan')" style="padding:5px 6px">✋ Pan</button>
+        <button class="m-btn" id="btnModePick" data-tmode="pick" onclick="setTouchMode('pick')" style="padding:5px 6px">👆 Pick</button>
+        <button class="m-btn" id="btnModeMagnify" data-tmode="uizoom" onclick="setTouchMode('uizoom')" style="padding:5px 6px">🔍 UI</button>
+        <button class="m-btn" id="btnZoomIn" onclick="zoomByFactor(1.42)" title="Zoom In" style="padding:5px 7px">＋</button>
+        <button class="m-btn" id="btnZoomOut" onclick="zoomByFactor(0.70)" title="Zoom Out" style="padding:5px 7px">－</button>
+        <button class="m-btn" id="btnFit" onclick="fitAndSyncCamera()" style="padding:5px 6px">Fit</button>
+        <button class="m-btn drive-btn" id="btnDriveOpen" onclick="openDriveModal('drive')" style="padding:5px 7px">☁ Drive</button>
+        <button class="m-btn" onclick="applyStdView('view.isometric')" style="padding:5px 6px">Iso</button>
+        <button class="m-btn" onclick="applyStdView('view.top')" style="padding:5px 6px">Top</button>
+        <button class="m-btn" onclick="execCmd('edit.undo')" style="padding:5px 6px">↩</button>
       </div>
     </div>
 
@@ -2259,33 +2259,29 @@
       autoSaveOpfsQuiet();
     });
 
-    // --- WASM Loader with Immediate 189 MB JS Buffer Release ---
-    let cachedWasmBytes = null;
+    // --- Zero-Copy Streaming WASM Loader (Avoids 189 MB JS Heap ArrayBuffer Allocation!) ---
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async function(...args) {
       const urlStr = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
       if (urlStr.endsWith(WASM_FILENAME)) {
-        if (cachedWasmBytes) {
-          return new Response(cachedWasmBytes, { headers: { 'Content-Type': 'application/wasm' } });
-        }
         try {
           const cache = await caches.open(WASM_CACHE_NAME);
-          const hit = await cache.match(WASM_FILENAME);
+          const hit = (await cache.match(WASM_FILENAME)) || (await cache.match(new URL(WASM_FILENAME, location.href).href));
           if (hit) return hit;
         } catch (_) {}
       }
       return nativeFetch(...args);
     };
 
-    async function loadWasmBytesWithCache() {
+    async function loadWasmResponseWithCache() {
+      const fullWasmUrl = new URL(WASM_FILENAME, location.href).href;
       try {
         if ('caches' in window) {
           const cache = await caches.open(WASM_CACHE_NAME);
-          const hit = await cache.match(WASM_FILENAME);
+          const hit = (await cache.match(fullWasmUrl)) || (await cache.match(WASM_FILENAME));
           if (hit) {
-            setProgress(90, 'Loading cached SolidCraft engine from device…');
-            const buf = await hit.arrayBuffer();
-            if (buf && buf.byteLength > 100_000_000) return buf;
+            setProgress(90, 'Streaming cached SolidCraft engine from device…');
+            return new Response(hit.body, { headers: { 'Content-Type': 'application/wasm' } });
           }
         }
       } catch (_) {}
@@ -2326,18 +2322,18 @@
         return out;
       }));
 
-      setProgress(87, 'Decompressing Rust B-Rep Kernel…');
+      setProgress(88, 'Streaming Rust B-Rep Kernel…');
       const gzBlob = new Blob(chunks, { type: 'application/gzip' });
       const decompressedStream = gzBlob.stream().pipeThrough(new DecompressionStream('gzip'));
-      const wasmBuf = await new Response(decompressedStream).arrayBuffer();
 
-      try {
-        if ('caches' in window) {
-          const cache = await caches.open(WASM_CACHE_NAME);
-          await cache.put(WASM_FILENAME, new Response(wasmBuf.slice(0), { headers: { 'Content-Type': 'application/wasm' } }));
-        }
-      } catch (_) {}
-      return wasmBuf;
+      if ('caches' in window && decompressedStream.tee) {
+        const [forCache, forInit] = decompressedStream.tee();
+        caches.open(WASM_CACHE_NAME).then(c =>
+          c.put(fullWasmUrl, new Response(forCache, { headers: { 'Content-Type': 'application/wasm' } }))
+        ).catch(() => {});
+        return new Response(forInit, { headers: { 'Content-Type': 'application/wasm' } });
+      }
+      return new Response(decompressedStream, { headers: { 'Content-Type': 'application/wasm' } });
     }
 
     async function boot() {
@@ -2352,14 +2348,10 @@
       }
 
       try {
-        let wasmBytes = await loadWasmBytesWithCache();
-        cachedWasmBytes = wasmBytes;
+        const wasmResp = await loadWasmResponseWithCache();
         setProgress(94, 'Initializing SolidCraft Viewport…');
         const mod = await import(JS_FILENAME);
-        const wasm = await mod.default({ module_or_path: wasmBytes });
-        // Free 189 MB duplicate JS ArrayBuffer immediately so Android never evicts backgrounded app!
-        wasmBytes = null;
-        cachedWasmBytes = null;
+        const wasm = await mod.default({ module_or_path: wasmResp });
 
         window.wasmBindings = mod;
         dispatchEvent(new CustomEvent('TrunkApplicationStarted', { detail: { wasm } }));
