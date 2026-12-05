@@ -832,29 +832,30 @@
       let droppedFallback = false;
 
       try {
-        for (let i = 0; i < 28; i++) {
-          await new Promise(r => setTimeout(r, 180));
-          if (i === 2 && !pickerConsumed && !droppedFallback) {
-            droppedFallback = true;
-            queuedPickerFileHandle = null;
-            queuedPickerFileObj = null;
-            await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
-          }
+        await new Promise(r => setTimeout(r, 380));
+        if (!pickerConsumed && !droppedFallback) {
+          droppedFallback = true;
+          queuedPickerFileHandle = null;
+          queuedPickerFileObj = null;
+          await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
+          await new Promise(r => setTimeout(r, 420));
+        }
+
+        for (let i = 0; i < 14; i++) {
           const docCheck = await withTimeout(scApi.execute('document.inspect', { timeline: 'summary' }), 2000).catch(() => null);
           const curDocName = String(docCheck?.name || '').toLowerCase();
           const curBodies = Array.isArray(docCheck?.bodies) ? docCheck.bodies.length : 0;
-          if (curBodies > 0 && (curDocName === targetDocStem || (!droppedFallback && pickerConsumed) || curDocName !== 'untitled')) {
+          if (curBodies > 0 && (curDocName === targetDocStem || pickerConsumed || curDocName !== 'untitled')) {
             await withTimeout(refreshAssemblyModel(true), 2500).catch(() => {});
-            if (assemblyState.bodies.length > 0 && (!curDocName || curDocName === targetDocStem || assemblyState.bodies.length === curBodies)) {
-              break;
-            }
+            if (assemblyState.bodies.length > 0) break;
           }
-          if (i === 10 && !droppedFallback) {
+          if (i === 3 && !droppedFallback) {
             droppedFallback = true;
             queuedPickerFileHandle = null;
             queuedPickerFileObj = null;
             await dropBinaryFileOntoCanvas(fileName, uint8Bytes);
           }
+          await new Promise(r => setTimeout(r, 380));
         }
       } finally {
         queuedPickerFileHandle = null;
@@ -2509,16 +2510,21 @@
           }
           try { await scApi.execute('view.browser', { visible: false }); } catch (_) {}
 
-          await hydrateCatalogAndOpenDefault(false);
+          setProgress(100, 'Ready!');
+          document.getElementById('bootOverlay').classList.add('done');
+          updateStatusPill();
+
+          await hydrateCatalogAndOpenDefault(false).catch(e => console.warn('Hydrate warning:', e));
           try { history.replaceState(null, '', location.pathname); } catch (_) {}
           await window.setTouchMode('orbit');
           pullCloudState(false);
           startSyncHeartbeat();
+        } else {
+          setProgress(100, 'Ready!');
+          document.getElementById('bootOverlay').classList.add('done');
+          updateStatusPill();
         }
         clearTimeout(safetyDismiss);
-        setProgress(100, 'Ready!');
-        document.getElementById('bootOverlay').classList.add('done');
-        updateStatusPill();
       } catch (err) {
         setProgress(100, `Boot error: ${err.message || err}`);
         document.getElementById('bootOverlay').classList.add('done');

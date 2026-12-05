@@ -1,6 +1,6 @@
-// SolidCraft Mobile Studio v2.07 Persistent PWA Service Worker
+// SolidCraft Mobile Studio v2.08 Persistent PWA Service Worker
 // Caches immutable WASM/JS/vault assets for instant offline wake while never serving stale HTML when online.
-const STATIC_CACHE = 'solidcraft-studio-static-v207';
+const STATIC_CACHE = 'solidcraft-studio-static-v208';
 const WASM_CACHE = 'solidcraft-mobile-wasm-v2';
 
 self.addEventListener('install', () => {
