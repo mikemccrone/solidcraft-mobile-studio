@@ -30,10 +30,10 @@ index 8c0ae4a3..6291cad8 100644
  ] }
 diff --git a/apps/solidcraft-web/src/assistant.rs b/apps/solidcraft-web/src/assistant.rs
 new file mode 100644
-index 00000000..f383154b
+index 00000000..9abece16
 --- /dev/null
 +++ b/apps/solidcraft-web/src/assistant.rs
-@@ -0,0 +1,1124 @@
+@@ -0,0 +1,1374 @@
 +//! Browser transport and in-process MCP tool backend for SolidCraft's built-in Assistant
 +//! (`solidcraft_ui_egui::agent_chat`).
 +//!
@@ -49,8 +49,10 @@ index 00000000..f383154b
 +use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 +
 +use js_sys::Uint8Array;
++use serde::{Deserialize, Serialize};
 +use serde_json::{Value, json};
 +use solidcraft_control::ControlRequest;
++use solidcraft_ui_egui::SolveApp;
 +use solidcraft_ui_egui::agent_chat::acp::{ModelInfo, SYSTEM_NOTE, system_note};
 +use solidcraft_ui_egui::agent_chat::agents::{
 +    self, Entry, MAX_REQUEST_TIMEOUT_S, MIN_REQUEST_TIMEOUT_S, Protocol, ServiceTier,
@@ -62,6 +64,7 @@ index 00000000..f383154b
 +use solidcraft_ui_egui::agent_chat::backend::{
 +    ChatBackend, Event, HttpRequest, PromptPart, StartContext, ToolStatus,
 +};
++use solidcraft_ui_egui::agent_chat::{Item, context::Context};
 +use wasm_bindgen::JsCast as _;
 +use wasm_bindgen::closure::Closure;
 +use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -584,6 +587,252 @@ index 00000000..f383154b
 +    }
 +}
 +
++fn items_storage_key(agent_id: &str) -> String {
++    format!("solidcraft.assistant.items.{agent_id}")
++}
++
++fn clear_stored_items(agent_id: &str) {
++    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
++        let _ = storage.remove_item(&items_storage_key(agent_id));
++    }
++}
++
++/// Best active agent id for persisting or restoring the web UI transcript.
++pub fn active_agent_id(app: &SolveApp) -> Option<String> {
++    app.agent_chat
++        .agent_id
++        .clone()
++        .filter(|s| !s.is_empty())
++        .or_else(|| (!app.preferences.agent_last.is_empty()).then(|| app.preferences.agent_last.clone()))
++        .or_else(|| (!app.preferences.agent_default.is_empty()).then(|| app.preferences.agent_default.clone()))
++        .or_else(|| app.preferences.agents.last().map(|a| a.id.clone()))
++}
++
++#[derive(Serialize, Deserialize)]
++#[serde(tag = "kind", rename_all = "snake_case")]
++enum StoredItem {
++    User {
++        text: String,
++    },
++    Agent {
++        thought: bool,
++        text: String,
++    },
++    Tool {
++        id: String,
++        title: String,
++        tool_kind: String,
++        status: Option<String>,
++        input: Option<Value>,
++        output: Option<String>,
++    },
++    Changes {
++        steps: usize,
++        summary: Vec<String>,
++        undone: bool,
++    },
++    Notice {
++        text: String,
++        error: bool,
++    },
++}
++
++fn tool_status_to_str(status: ToolStatus) -> &'static str {
++    match status {
++        ToolStatus::Pending => "pending",
++        ToolStatus::InProgress => "in_progress",
++        ToolStatus::Completed => "completed",
++        ToolStatus::Failed => "failed",
++    }
++}
++
++fn item_last_sig_len(item: &Item) -> usize {
++    match item {
++        Item::User { text, .. } | Item::Agent { text, .. } | Item::Notice { text, .. } => text.len(),
++        Item::Tool { status, output, .. } => {
++            output.as_ref().map_or(0, String::len) + if status.is_some() { 1 } else { 0 }
++        }
++        Item::Changes { steps, summary, undone, .. } => {
++            *steps + summary.len() * 16 + usize::from(*undone)
++        }
++        _ => 0,
++    }
++}
++
++/// Mirror `app.agent_chat.items` to `localStorage` whenever the transcript changes.
++pub fn sync_transcript(app: &SolveApp) {
++    let Some(agent_id) = active_agent_id(app) else {
++        return;
++    };
++    let sig = (
++        agent_id.clone(),
++        app.agent_chat.items.len(),
++        app.agent_chat.items.last().map_or(0, item_last_sig_len),
++    );
++    thread_local! {
++        static LAST_SIG: RefCell<(String, usize, usize)> = const { RefCell::new((String::new(), usize::MAX, usize::MAX)) };
++    }
++    let unchanged = LAST_SIG.with(|cell| {
++        let prev = cell.borrow();
++        *prev == sig
++    });
++    if unchanged {
++        return;
++    }
++    let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else {
++        return;
++    };
++    if app.agent_chat.items.is_empty() {
++        // Avoid wiping persisted UI items before startup restore finishes or while LLM history exists,
++        // unless the user explicitly started a New Chat (which clears stored history as well).
++        if load_stored_history(&agent_id).is_empty() {
++            let _ = storage.remove_item(&items_storage_key(&agent_id));
++            LAST_SIG.with(|cell| *cell.borrow_mut() = sig);
++        }
++        return;
++    }
++    let mut serialized_items: Vec<StoredItem> = Vec::new();
++    for item in &app.agent_chat.items {
++        match item {
++            Item::User { text, .. } => serialized_items.push(StoredItem::User { text: text.clone() }),
++            Item::Agent { thought, text } => serialized_items.push(StoredItem::Agent {
++                thought: *thought,
++                text: text.clone(),
++            }),
++            Item::Tool { id, title, kind, status, input, output } => {
++                serialized_items.push(StoredItem::Tool {
++                    id: id.clone(),
++                    title: title.clone(),
++                    tool_kind: kind.clone(),
++                    status: status.map(|s| tool_status_to_str(s).to_string()),
++                    input: input.clone(),
++                    output: output.as_ref().map(|o| o.chars().take(4096).collect()),
++                });
++            }
++            Item::Changes { steps, summary, undone, .. } => {
++                serialized_items.push(StoredItem::Changes {
++                    steps: *steps,
++                    summary: summary.clone(),
++                    undone: *undone,
++                });
++            }
++            Item::Notice { text, error } => {
++                serialized_items.push(StoredItem::Notice {
++                    text: text.clone(),
++                    error: *error,
++                });
++            }
++            _ => {}
++        }
++    }
++    while let Ok(json_str) = serde_json::to_string(&serialized_items) {
++        if json_str.len() <= MAX_STORED_HISTORY_BYTES {
++            let _ = storage.set_item(&items_storage_key(&agent_id), &json_str);
++            break;
++        }
++        if serialized_items.is_empty() {
++            break;
++        }
++        serialized_items.remove(0);
++    }
++    LAST_SIG.with(|cell| *cell.borrow_mut() = sig);
++}
++
++/// Restore visible Assistant chat messages into `app.agent_chat.items` on page load.
++pub fn restore_transcript(app: &mut SolveApp) {
++    if !app.agent_chat.items.is_empty() {
++        return;
++    }
++    let Some(agent_id) = active_agent_id(app) else {
++        return;
++    };
++    let mut restored: Vec<Item> = Vec::new();
++    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten())
++        && let Ok(Some(raw)) = storage.get_item(&items_storage_key(&agent_id))
++        && let Ok(stored) = serde_json::from_str::<Vec<StoredItem>>(&raw)
++    {
++        for entry in stored {
++            match entry {
++                StoredItem::User { text } => restored.push(Item::User {
++                    text,
++                    image: false,
++                    pictures: Vec::new(),
++                    context: Context::default(),
++                    files: Vec::new(),
++                    quotes: Vec::new(),
++                }),
++                StoredItem::Agent { thought, text } => restored.push(Item::Agent { thought, text }),
++                StoredItem::Tool { id, title, tool_kind, status, input, output } => {
++                    restored.push(Item::Tool {
++                        id,
++                        title,
++                        kind: tool_kind,
++                        status: status.as_deref().and_then(ToolStatus::parse),
++                        input,
++                        output,
++                    });
++                }
++                StoredItem::Changes { steps, summary, undone } => {
++                    if !undone {
++                        let desc = if summary.is_empty() {
++                            format!("Changes ({steps})")
++                        } else {
++                            format!("Changes ({steps}): {}", summary.join(", "))
++                        };
++                        restored.push(Item::Notice {
++                            text: desc,
++                            error: false,
++                        });
++                    }
++                }
++                StoredItem::Notice { text, error } => {
++                    restored.push(Item::Notice { text, error });
++                }
++            }
++        }
++    }
++    if restored.is_empty() {
++        for msg in load_stored_history(&agent_id) {
++            let role = msg.get("role").and_then(Value::as_str).unwrap_or("");
++            match role {
++                "user" => {
++                    let text = match msg.get("content") {
++                        Some(Value::String(s)) => s.clone(),
++                        Some(Value::Array(parts)) => parts
++                            .iter()
++                            .filter_map(|p| p.get("text").and_then(Value::as_str))
++                            .collect::<Vec<_>>()
++                            .join("\n"),
++                        _ => String::new(),
++                    };
++                    if !text.is_empty() {
++                        restored.push(Item::User {
++                            text,
++                            image: false,
++                            pictures: Vec::new(),
++                            context: Context::default(),
++                            files: Vec::new(),
++                            quotes: Vec::new(),
++                        });
++                    }
++                }
++                "assistant" => {
++                    if let Some(t) = msg.get("content").and_then(Value::as_str).filter(|t| !t.trim().is_empty()) {
++                        restored.push(Item::Agent {
++                            thought: false,
++                            text: t.to_string(),
++                        });
++                    }
++                }
++                _ => {}
++            }
++        }
++    }
++    if !restored.is_empty() {
++        app.agent_chat.items = restored;
++    }
++}
++
 +async fn fetch_models(state: &Rc<RefCell<WorkerState>>) {
 +    let (protocol, base_url, key, allow_insecure, configured_model) = {
 +        let s = state.borrow();
@@ -741,6 +990,7 @@ index 00000000..f383154b
 +            let mut s = state.borrow_mut();
 +            s.history.clear();
 +            save_stored_history(&s.agent_id, &s.history);
++            clear_stored_items(&s.agent_id);
 +            s.cancel.store(false, Ordering::Relaxed);
 +            let agent = format!("{} · {}", s.name, s.model);
 +            s.emit(Event::Ready {
@@ -1189,7 +1439,7 @@ index 33ac8a15..0c1e4d3b 100644
          assert_eq!(accept_list(&["dxf"]), ".dxf");
          assert_eq!(accept_list(&["png", ".JPG", "", "jpeg"]), ".png,.jpg,.jpeg");
 diff --git a/apps/solidcraft-web/src/main.rs b/apps/solidcraft-web/src/main.rs
-index a061f7d0..5bb2d279 100644
+index a061f7d0..1942bc35 100644
 --- a/apps/solidcraft-web/src/main.rs
 +++ b/apps/solidcraft-web/src/main.rs
 @@ -9,6 +9,8 @@
@@ -1245,7 +1495,17 @@ index a061f7d0..5bb2d279 100644
                  // Room for long names; the kit still caps the window at the browser's width.
                  .cards(4.0)
                  .show_body(ctx, |ui| {
-@@ -1744,12 +1758,15 @@ mod web {
+@@ -1514,6 +1528,9 @@ mod web {
+             self.tick_font(ctx);
+             self.fetch_drawing_fonts(ctx);
+             self.app.logic(ctx);
++            if self.launch.persists() {
++                crate::assistant::sync_transcript(&self.app);
++            }
+             self.form_check_worker.poll(ctx);
+             self.api.poll();
+             self.space_mouse.logic(&mut self.app, ctx);
+@@ -1744,12 +1761,15 @@ mod web {
                              easyprint_upload: Some(std::sync::Arc::new(crate::easyprint::upload)),
                              tickets_http: Some(std::sync::Arc::new(crate::tickets::http)),
                              ticket_secrets: Some(std::sync::Arc::new(crate::tickets::BrowserSecrets)),
@@ -1261,7 +1521,7 @@ index a061f7d0..5bb2d279 100644
                          services.browser_safari = crate::install::safari();
                          // Thumbnails of saves and start-page cards.
                          solidcraft_ui_egui::gpu::install_cpu_picture_renderer();
-@@ -1760,6 +1777,7 @@ mod web {
+@@ -1760,6 +1780,7 @@ mod web {
                              .with_browser_form_check(form_check_worker.clone());
                          app.embedded = launch.embed;
                          app.embed_editor = launch.editor;
@@ -1269,7 +1529,7 @@ index a061f7d0..5bb2d279 100644
                          // Listening before reading: settings another tab writes from now on are
                          // newer than those read here.
                          let other_tab_prefs = PrefsInbox::default();
-@@ -1769,6 +1787,47 @@ mod web {
+@@ -1769,6 +1790,49 @@ mod web {
                          if launch.persists() && let Some(p) = cc.storage.and_then(|s| solidcraft_ui_egui::prefs::stored(|k| s.get_string(&crate::channel::key(k)))) {
                              app.load_prefs(&p);
                          }
@@ -1278,13 +1538,14 @@ index a061f7d0..5bb2d279 100644
 +                            let storage = window.local_storage().ok().flatten();
 +                            let migrated = storage
 +                                .as_ref()
-+                                .and_then(|s| s.get_item("solidcraft.studio_layout_v3").ok().flatten())
++                                .and_then(|s| s.get_item("solidcraft.studio_layout_v4").ok().flatten())
 +                                .is_some();
 +                            if !migrated {
 +                                app.preferences.ai_features = true;
 +                                app.preferences.ai_toolbar_button = true;
 +                                app.preferences.agent_chat_open_at_start = true;
 +                                app.preferences.agent_connect_at_start = true;
++                                app.preferences.agent_shared_session = true;
 +                                app.preferences.agent_chat_side = "bottom".into();
 +                                app.preferences.agent_chat_minimized = false;
 +                                app.preferences.history_in_browser = true;
@@ -1308,16 +1569,17 @@ index a061f7d0..5bb2d279 100644
 +                                    Some(false),
 +                                );
 +                                if let Some(s) = &storage {
-+                                    let _ = s.set_item("solidcraft.studio_layout_v3", "1");
++                                    let _ = s.set_item("solidcraft.studio_layout_v4", "1");
 +                                }
 +                            } else {
 +                                solidcraft_ui_egui::agent_chat::begin(&mut app);
 +                            }
++                            crate::assistant::restore_transcript(&mut app);
 +                        }
                          // Before any design opens: it may get its remembered views back (#23271).
                          if launch.persists() {
                              let saved = window.local_storage().ok().flatten().and_then(|s| s.get_item(&crate::view_memory_key()).ok().flatten());
-@@ -1826,6 +1885,7 @@ mod web {
+@@ -1826,6 +1890,7 @@ mod web {
                              renaming: None,
                              rename_focus: false,
                              recents_synced: false,
