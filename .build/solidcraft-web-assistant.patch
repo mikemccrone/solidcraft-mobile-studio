@@ -1189,7 +1189,7 @@ index 33ac8a15..0c1e4d3b 100644
          assert_eq!(accept_list(&["dxf"]), ".dxf");
          assert_eq!(accept_list(&["png", ".JPG", "", "jpeg"]), ".png,.jpg,.jpeg");
 diff --git a/apps/solidcraft-web/src/main.rs b/apps/solidcraft-web/src/main.rs
-index a061f7d0..03403cff 100644
+index a061f7d0..5bb2d279 100644
 --- a/apps/solidcraft-web/src/main.rs
 +++ b/apps/solidcraft-web/src/main.rs
 @@ -9,6 +9,8 @@
@@ -1291,7 +1291,6 @@ index a061f7d0..03403cff 100644
 +                                app.preferences.touchscreen_navigation = true;
 +                                app.preferences.keep_unsaved_in_browser = true;
 +                                app.preferences.recover_after_browser_leave = false;
-+                                app.panel_layout_preferences = Default::default();
 +                                let narrow = window
 +                                    .inner_width()
 +                                    .ok()
@@ -1300,18 +1299,19 @@ index a061f7d0..03403cff 100644
 +                                if narrow {
 +                                    app.ui.show_browser = false;
 +                                }
-+                                if let Some(s) = &storage {
-+                                    let _ = s.set_item("solidcraft.studio_layout_v3", "1");
-+                                }
-+                            }
-+                            solidcraft_ui_egui::agent_chat::begin(&mut app);
-+                            if !migrated {
++                                solidcraft_ui_egui::agent_chat::begin(&mut app);
++                                solidcraft_ui_egui::panel_runtime::load_preferences(&mut app, &serde_json::json!({}));
 +                                let _ = solidcraft_ui_egui::panel_runtime::place_assistant(
 +                                    &mut app,
 +                                    Some(solidcraft_engine::panels::Zone::Bottom),
 +                                    None,
 +                                    Some(false),
 +                                );
++                                if let Some(s) = &storage {
++                                    let _ = s.set_item("solidcraft.studio_layout_v3", "1");
++                                }
++                            } else {
++                                solidcraft_ui_egui::agent_chat::begin(&mut app);
 +                            }
 +                        }
                          // Before any design opens: it may get its remembered views back (#23271).
