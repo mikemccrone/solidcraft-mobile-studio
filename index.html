@@ -14,15 +14,15 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/32x32/io.tangencylabs.solidcraft.png">
   <link rel="apple-touch-icon" href="icons/256x256/io.tangencylabs.solidcraft.png">
   <link rel="stylesheet" href="./loading-634fa0b5b7122e99.css">
-  <link rel="modulepreload" href="./solidcraft-web-aea80374217451d3.js">
-  <link rel="preload" as="fetch" media="not all" crossorigin="anonymous" href="./solidcraft-web-aea80374217451d3_bg.wasm">
+  <link rel="modulepreload" href="./solidcraft-web-ee4c9529c5c47f5b.js">
+  <link rel="preload" as="fetch" media="not all" crossorigin="anonymous" href="./solidcraft-web-ee4c9529c5c47f5b_bg.wasm">
 </head>
 <body>
   <canvas id="solidcraft_canvas"></canvas>
   <div id="solidcraft_loading" role="status"><img src="loading-logo.svg" alt=""><span class="sr-only">Loading SolidCraft&hellip;</span></div>
   <script type="module">
-    const WASM_FILE = "solidcraft-web-aea80374217451d3_bg.wasm";
-    const JS_FILE = "./solidcraft-web-aea80374217451d3.js";
+    const WASM_FILE = "solidcraft-web-ee4c9529c5c47f5b_bg.wasm";
+    const JS_FILE = "./solidcraft-web-ee4c9529c5c47f5b.js";
     const WASM_CACHE = "solidcraft-mobile-wasm-v230";
     const VAULT_KEY_STORAGE = "sc_vault_key_v1";
 
@@ -140,7 +140,7 @@
           }
         } catch (_) {}
       }
-      const mf = await fetch("./wasm/manifest.json?v=aea80374217451d3", { cache: "no-store" }).then((r) => r.json());
+      const mf = await fetch("./wasm/manifest.json?v=ee4c9529c5c47f5b", { cache: "no-store" }).then((r) => r.json());
       const chunks = await Promise.all(mf.parts.map(async (part) => {
         const r = await fetch(`./${part.file}`);
         if (!r.ok) throw new Error(`WASM part ${part.file} HTTP ${r.status}`);
