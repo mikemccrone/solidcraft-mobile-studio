@@ -164,6 +164,18 @@
       const wasm = await mod.default({ module_or_path: wasmBuf });
       window.wasmBindings = mod;
       dispatchEvent(new CustomEvent("TrunkApplicationStarted", { detail: { wasm } }));
+      if (window.innerWidth < 700 && !localStorage.getItem("sc_mobile_compact_v1")) {
+        const applyCompact = () => {
+          if (window.solidcraft && typeof window.solidcraft.request === "function") {
+            window.solidcraft.request("ui.prefs", { ui_scale: 0.75, ribbon_tabs_only: true })
+              .then(() => { try { localStorage.setItem("sc_mobile_compact_v1", "1"); } catch (_) {} })
+              .catch(() => {});
+          } else {
+            setTimeout(applyCompact, 250);
+          }
+        };
+        applyCompact();
+      }
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("sw.js").catch(() => {});
       }
