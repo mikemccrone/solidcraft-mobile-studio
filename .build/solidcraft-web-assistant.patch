@@ -4050,7 +4050,7 @@ index 126ecfaa..f443148f 100644
              LegacyPanelRole::RenderSceneBrowser => (if self.render_side == "right" { Zone::Right } else { Zone::Left }, self.render_width, false),
          })
 diff --git a/crates/ui-egui/src/panel_runtime/production.rs b/crates/ui-egui/src/panel_runtime/production.rs
-index c0400ce5..6d357eec 100644
+index c0400ce5..69d00869 100644
 --- a/crates/ui-egui/src/panel_runtime/production.rs
 +++ b/crates/ui-egui/src/panel_runtime/production.rs
 @@ -187,7 +187,7 @@ impl Product {
@@ -4106,7 +4106,7 @@ index c0400ce5..6d357eec 100644
      super::app::ensure_production(app)?;
      sync_production_visibility(app)?;
      place_compatibly(app, &[(Product::Assistant, zone)], false, width, collapsed)
-@@ -1369,14 +1365,16 @@ fn registry() -> PanelResult<PanelRegistry> {
+@@ -1369,14 +1365,17 @@ fn registry() -> PanelResult<PanelRegistry> {
          let mut allowed_zones = [Zone::Left, Zone::Right, Zone::Floating].into_iter().collect::<std::collections::BTreeSet<_>>();
          let shots = product == Product::RenderShots;
          let two_d = product == Product::Timeline2d;
@@ -4122,10 +4122,11 @@ index c0400ce5..6d357eec 100644
 +        if cfg!(not(target_arch = "wasm32")) {
 +            allowed_zones.insert(Zone::Window);
 +        }
++        let pin_outer = assistant && !allowed_zones.contains(&Zone::Bottom);
          registry.register(PanelSpec {
              kind: PanelKind::new(product.kind())?,
              title_key: product.title_key().into(),
-@@ -1384,6 +1382,8 @@ fn registry() -> PanelResult<PanelRegistry> {
+@@ -1384,6 +1383,8 @@ fn registry() -> PanelResult<PanelRegistry> {
              allowed_zones,
              default_zone: match product {
                  Product::History | Product::RenderShots | Product::Timeline2d => Zone::Bottom,
@@ -4134,7 +4135,13 @@ index c0400ce5..6d357eec 100644
                  Product::RenderInspector | Product::SketchOptions | Product::Bom | Product::DrawingInspector => Zone::Right,
                  _ => Zone::Left,
              },
-@@ -1416,7 +1416,7 @@ fn registry() -> PanelResult<PanelRegistry> {
+@@ -1412,11 +1413,12 @@ fn registry() -> PanelResult<PanelRegistry> {
+                 },
+             },
+             max_size: Size { width: MAX_LOGICAL, height: MAX_LOGICAL },
+-            edge_rule: if assistant { EdgeRule::PinOuter } else { EdgeRule::None },
++            // PinOuter excludes Bottom (panel-layout rule); the web build docks the Assistant at the bottom.
++            edge_rule: if pin_outer { EdgeRule::PinOuter } else { EdgeRule::None },
              surface: PanelSurface::Translucent,
              // The 2D Timeline needs the full width and its own height; a tab beside the Browser cramps it.
              features: PanelFeatures {
@@ -4143,7 +4150,7 @@ index c0400ce5..6d357eec 100644
                  hot_closable: assistant || bom || library || product == Product::DrawingInspector,
                  closable: !sketch,
                  tabbable: !two_d,
-@@ -1486,7 +1486,8 @@ fn default_layout(
+@@ -1486,7 +1488,8 @@ fn default_layout(
          } else {
              width
          };
