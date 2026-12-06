@@ -96,8 +96,11 @@
     #touchCamBar::-webkit-scrollbar { display: none; }
 
     #hudTopRight {
-      position: absolute; top: max(6px, env(safe-area-inset-top)); right: 6px;
+      position: absolute; top: 72px; left: 8px;
       z-index: 450; display: flex; gap: 4px; align-items: center;
+    }
+    @media (max-width: 440px) {
+      .sc-state-badge.success { display: none !important; }
     }
     .hud-pill {
       display: inline-flex; align-items: center; gap: 5px;
@@ -680,9 +683,8 @@
     <!-- Top / Left 3D CAD Viewport (Solved Mobile Pan, Pinch-Zoom & Orbit Preserved 100%) -->
     <div id="viewportPane">
       <div id="hudTopRight">
-        <button id="uiZoomReset" class="hud-pill warn hidden" onclick="resetUiMagnifier()">100%</button>
-        <button class="hud-pill" onclick="toggleCompactRibbon()" title="Toggle Ribbon Chrome">Ribbon</button>
-        <span id="livePill" class="hud-pill"><span class="dot-ok"></span><span id="liveModeTxt">1F Orbit · 2F Pinch</span></span>
+        <button id="uiZoomReset" class="hud-pill warn hidden" onclick="resetUiMagnifier()">Reset 100%</button>
+        <span id="livePill" class="hud-pill hidden"><span class="dot-ok"></span><span id="liveModeTxt">1F Orbit · 2F Pinch</span></span>
       </div>
 
       <div id="appViewport">
@@ -706,6 +708,7 @@
         <button class="sc-btn small" onclick="applyStdView('view.isometric')">Iso</button>
         <button class="sc-btn small" onclick="applyStdView('view.top')">Top</button>
         <button class="sc-btn small" onclick="openDriveModal('drive')">Drive</button>
+        <button class="sc-btn small" onclick="toggleCompactRibbon()" title="Toggle SolidCraft Ribbon">Ribbon</button>
         <button class="sc-btn small" onclick="execCmd('edit.undo')" title="Undo">Undo</button>
       </div>
     </div>
@@ -988,11 +991,15 @@
       } else if (!IS_MOBILE_OS) {
         localStorage.removeItem('solidcraft.webgl');
       }
+      localStorage.setItem('usage_statistics', JSON.stringify({ install_id: '', notice_ok: true, days: {}, forget: [] }));
       const rawPrefs = JSON.parse(localStorage.getItem('solidcraft.prefs') || '{}');
       rawPrefs.usage_statistics = false;
       rawPrefs.preferences = rawPrefs.preferences || {};
+      rawPrefs.preferences.usage_statistics = false;
       rawPrefs.preferences.ai_toolbar_button = false;
       rawPrefs.preferences.ai_features = false;
+      rawPrefs.preferences.show_donate_button = false;
+      rawPrefs.preferences.show_discord_button = false;
       localStorage.setItem('solidcraft.prefs', JSON.stringify(rawPrefs));
     } catch (_) {}
 
