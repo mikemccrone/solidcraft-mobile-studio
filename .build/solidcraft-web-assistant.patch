@@ -1999,7 +1999,7 @@ index 968077bf..5aab8690 100644
          ui.label(tr("ui.agent_hole_review_position"));
          let mut row = |label: &str, key: &str, value: &mut String, hint: &str| {
 diff --git a/crates/ui-egui/src/agent_chat/mod.rs b/crates/ui-egui/src/agent_chat/mod.rs
-index 46b3ef69..92f00046 100644
+index 46b3ef69..6b1c9cdb 100644
 --- a/crates/ui-egui/src/agent_chat/mod.rs
 +++ b/crates/ui-egui/src/agent_chat/mod.rs
 @@ -21,8 +21,7 @@ pub mod acp;
@@ -2130,7 +2130,28 @@ index 46b3ef69..92f00046 100644
  }
  
  /// The Assistant button in the application bar is shown (honours the existing preference).
-@@ -1686,7 +1680,6 @@ fn working_dir() -> std::path::PathBuf {
+@@ -1677,16 +1671,22 @@ pub(crate) fn find_cli() -> Option<std::path::PathBuf> {
+ /// The agent's working folder: an empty folder of SolidCraft's own, so an agent's own file tools
+ /// (where it has them) see nothing of the user's.
+ fn working_dir() -> std::path::PathBuf {
+-    let d = solidcraft_engine::recovery::data_dir()
+-        .map(|d| d.join("agent-chat").join("work"))
+-        .unwrap_or_else(|| std::env::temp_dir().join("solidcraft-agent-chat"));
++    // std::env::temp_dir() panics on wasm32 ("no filesystem on this platform").
++    #[cfg(target_arch = "wasm32")]
++    {
++        return std::path::PathBuf::from("/tmp/solidcraft-mcp-wasm/agent-chat");
++    }
+     #[cfg(not(target_arch = "wasm32"))]
+-    let _ = std::fs::create_dir_all(&d);
+-    d
++    {
++        let d = solidcraft_engine::recovery::data_dir()
++            .map(|d| d.join("agent-chat").join("work"))
++            .unwrap_or_else(|| std::env::temp_dir().join("solidcraft-agent-chat"));
++        let _ = std::fs::create_dir_all(&d);
++        d
++    }
  }
  
  /// Start the agent: the chat's control endpoint for its MCP bridge if needed, the process.
@@ -2138,7 +2159,7 @@ index 46b3ef69..92f00046 100644
  pub fn connect(app: &mut SolveApp, ctx: &egui::Context) {
      disconnect(app);
      let entry = agents::current(app);
-@@ -1699,7 +1692,6 @@ pub fn connect(app: &mut SolveApp, ctx: &egui::Context) {
+@@ -1699,7 +1699,6 @@ pub fn connect(app: &mut SolveApp, ctx: &egui::Context) {
  /// the agent of a tab behind the shown one): the agent `entry` the caller picked for it, and the
  /// window's endpoint starter, which a hidden tab's conversation does not hold itself. The caller
  /// has disconnected the conversation first.
@@ -2146,7 +2167,7 @@ index 46b3ef69..92f00046 100644
  pub(crate) fn connect_on(
      chat: &mut AgentChat,
      preferences: &mut crate::prefs::Prefs,
-@@ -1729,7 +1721,9 @@ pub(crate) fn connect_on(
+@@ -1729,7 +1728,9 @@ pub(crate) fn connect_on(
      } else {
          None
      };
@@ -2156,7 +2177,7 @@ index 46b3ef69..92f00046 100644
      let http_stream = services.agent_http_stream.clone();
      if chat.tools_port.is_none()
          && let Some(start) = starter
-@@ -1741,53 +1735,79 @@ pub(crate) fn connect_on(
+@@ -1741,53 +1742,79 @@ pub(crate) fn connect_on(
              chat.tools_tx = Some(tx);
          }
      }
@@ -2276,7 +2297,7 @@ index 46b3ef69..92f00046 100644
      };
      match started {
          Ok(mut b) => {
-@@ -1858,11 +1878,11 @@ pub fn begin(app: &mut SolveApp) {
+@@ -1858,11 +1885,11 @@ pub fn begin(app: &mut SolveApp) {
  /// them). A missing agent is not swapped for another: the chat says so and shows Connection
  /// failed, whose Retry starts the agent the switcher shows. Nothing waits on it: discovery and
  /// the agent run in the background, and an agent connected by hand meanwhile stays.
@@ -2289,7 +2310,7 @@ index 46b3ef69..92f00046 100644
      if app.agent_chat.detection.is_none() {
          refresh(app, ctx);
          return;
-@@ -1871,6 +1891,10 @@ fn connect_at_start(app: &mut SolveApp, ctx: &egui::Context) {
+@@ -1871,6 +1898,10 @@ fn connect_at_start(app: &mut SolveApp, ctx: &egui::Context) {
      if app.agent_chat.state.is_some() || !app.preferences.agent_connect_at_start {
          return;
      }
@@ -2300,7 +2321,7 @@ index 46b3ef69..92f00046 100644
      let last = app.preferences.agent_last.clone();
      if !last.is_empty() {
          if !agents::entries(app).iter().any(|e| e.id == last) {
-@@ -1881,12 +1905,15 @@ fn connect_at_start(app: &mut SolveApp, ctx: &egui::Context) {
+@@ -1881,12 +1912,15 @@ fn connect_at_start(app: &mut SolveApp, ctx: &egui::Context) {
          app.agent_chat.agent_id = Some(last);
      }
      connect(app, ctx);
@@ -2322,7 +2343,7 @@ index 46b3ef69..92f00046 100644
  }
  
  /// Queue background probes for configured agents whose models or ACP config options are not yet cached.
-@@ -2064,7 +2091,6 @@ pub fn disconnect(app: &mut SolveApp) {
+@@ -2064,7 +2098,6 @@ pub fn disconnect(app: &mut SolveApp) {
  
  /// Revoking an endpoint's HTTP consent also stops its conversations in other document tabs.
  pub(super) fn disconnect_endpoint(app: &mut SolveApp, id: &str) {
@@ -2330,7 +2351,7 @@ index 46b3ef69..92f00046 100644
      settings::forget_card_listing(&mut app.agent_chat.settings, id);
      if app.agent_chat.running_id == id {
          disconnect(app);
-@@ -2836,7 +2862,6 @@ pub fn quote_selection(app: &mut SolveApp, ctx: &egui::Context, text: &str) {
+@@ -2836,7 +2869,6 @@ pub fn quote_selection(app: &mut SolveApp, ctx: &egui::Context, text: &str) {
      }
      ctx.plugin::<egui::text_selection::LabelSelectionState>().lock().clear_selection();
      let chat = &mut app.agent_chat;
@@ -2338,7 +2359,7 @@ index 46b3ef69..92f00046 100644
      chat.quote_anchor.clear();
      chat.next_quote = chat.next_quote.max(chat.quotes.iter().map(|q| q.id).max().unwrap_or(0)) + 1;
      let id = chat.next_quote;
-@@ -2847,7 +2872,6 @@ pub fn quote_selection(app: &mut SolveApp, ctx: &egui::Context, text: &str) {
+@@ -2847,7 +2879,6 @@ pub fn quote_selection(app: &mut SolveApp, ctx: &egui::Context, text: &str) {
      chat.caret_to = Some(pills::insert(&mut chat.input, at, &marker));
      chat.input_chars = chat.input.chars().count();
      chat.quotes.push(QuotePill { id, label, full_text: trimmed.to_string() });
@@ -2346,7 +2367,7 @@ index 46b3ef69..92f00046 100644
      ctx.memory_mut(|m| m.request_focus(panel::input_id()));
      ctx.request_repaint();
  }
-@@ -3027,12 +3051,9 @@ fn submit(
+@@ -3027,12 +3058,9 @@ fn submit(
          State::Ready => start_turn_with(app, text, image, at, files, interrupted.then_some(INTERRUPT_NOTE)),
          s => {
              app.agent_chat.queued = Some((text, image, at, files));
@@ -2359,7 +2380,7 @@ index 46b3ef69..92f00046 100644
          }
      }
  }
-@@ -3138,7 +3159,6 @@ pub fn new_chat(app: &mut SolveApp) {
+@@ -3138,7 +3166,6 @@ pub fn new_chat(app: &mut SolveApp) {
              slot.jobs.chat_jobs.cancel_all();
          }
      }
@@ -2367,7 +2388,7 @@ index 46b3ef69..92f00046 100644
      let saved_tier_choice =
          agents::current(app).filter(|e| e.id == app.agent_chat.running_id && e.base_url == app.agent_chat.running_endpoint).and_then(|e| {
              let tier = app.preferences.agent_service_tiers.get(&e.id).copied().filter(|t| e.service_tiers().contains(t))?;
-@@ -3146,10 +3166,7 @@ pub fn new_chat(app: &mut SolveApp) {
+@@ -3146,10 +3173,7 @@ pub fn new_chat(app: &mut SolveApp) {
          });
      let chat = &mut app.agent_chat;
      chat.confirm_new = false;
@@ -2379,7 +2400,7 @@ index 46b3ef69..92f00046 100644
      chat.items.clear();
      chat.evicted_items = 0;
      chat.model_changes_shown = None;
-@@ -3175,13 +3192,10 @@ pub fn new_chat(app: &mut SolveApp) {
+@@ -3175,13 +3199,10 @@ pub fn new_chat(app: &mut SolveApp) {
      chat.seen_design = None;
      chat.discard_end |= running;
      chat.model_revert = None;
@@ -2397,7 +2418,7 @@ index 46b3ef69..92f00046 100644
      }
      if matches!(chat.state(), State::Ready | State::Busy) {
          chat.restore_mode = Some(chat.mode.clone()).filter(|m| !m.is_empty());
-@@ -4666,12 +4680,11 @@ pub fn poll(app: &mut SolveApp, ctx: &egui::Context) {
+@@ -4666,12 +4687,11 @@ pub fn poll(app: &mut SolveApp, ctx: &egui::Context) {
          app.agent_chat.unread_done = false;
      }
      #[cfg(not(target_arch = "wasm32"))]
@@ -2415,7 +2436,7 @@ index 46b3ef69..92f00046 100644
      pump_tools(app);
      if !app.preferences.agent_shared_session {
          poll_background_chats(app, ctx);
-@@ -4951,7 +4964,6 @@ pub(super) fn set_agent_config_option(app: &mut SolveApp, agent_id: &str, option
+@@ -4951,7 +4971,6 @@ pub(super) fn set_agent_config_option(app: &mut SolveApp, agent_id: &str, option
  }
  
  /// Persist and (when active) send an API endpoint's service tier chosen in Preferences -> Assistant.
@@ -2423,7 +2444,7 @@ index 46b3ef69..92f00046 100644
  pub(super) fn set_agent_service_tier(app: &mut SolveApp, entry: &agents::Entry, tier: agents::ServiceTier) {
      if !entry.service_tiers().contains(&tier) {
          return;
-@@ -5185,7 +5197,6 @@ pub fn set_config_option(app: &mut SolveApp, id: &str, value: &str) {
+@@ -5185,7 +5204,6 @@ pub fn set_config_option(app: &mut SolveApp, id: &str, value: &str) {
  }
  
  /// Set the tier for the selected endpoint's next turn. A disconnected chat applies it on connect.
@@ -2431,7 +2452,7 @@ index 46b3ef69..92f00046 100644
  #[allow(dead_code)]
  fn set_service_tier(app: &mut SolveApp, tier: agents::ServiceTier) {
      let Some(entry) = agents::current(app) else { return };
-@@ -5367,7 +5378,8 @@ pub fn control(app: &mut SolveApp, ctx: &egui::Context, p: &Value) -> Result<Val
+@@ -5367,7 +5385,8 @@ pub fn control(app: &mut SolveApp, ctx: &egui::Context, p: &Value) -> Result<Val
      let side = match p.get("side").and_then(Value::as_str) {
          Some("left") => Some(solidcraft_engine::panels::Zone::Left),
          Some("right") => Some(solidcraft_engine::panels::Zone::Right),
@@ -2441,7 +2462,7 @@ index 46b3ef69..92f00046 100644
          None => None,
      };
      let width = p.get("width").and_then(Value::as_f64).filter(|width| width.is_finite()).map(|width| width as f32);
-@@ -5395,16 +5407,14 @@ pub fn control(app: &mut SolveApp, ctx: &egui::Context, p: &Value) -> Result<Val
+@@ -5395,16 +5414,14 @@ pub fn control(app: &mut SolveApp, ctx: &egui::Context, p: &Value) -> Result<Val
          app.agent_chat.picking = Some(pick);
      }
      #[cfg(not(target_arch = "wasm32"))]
