@@ -1,8 +1,8 @@
-// SolidCraft Mobile & Desktop Studio Service Worker (v230)
+// SolidCraft Mobile & Desktop Studio Service Worker (v231)
 // Serves chunk-assembled WASM transparently, caches immutable assets for instant resume,
 // and never force-navigates active clients on background/foreground transitions.
-const STATIC_CACHE = 'solidcraft-studio-static-v230';
-const WASM_CACHE = 'solidcraft-mobile-wasm-v230';
+const STATIC_CACHE = 'solidcraft-studio-static-v231';
+const WASM_CACHE = 'solidcraft-mobile-wasm-v231';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
