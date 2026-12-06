@@ -1,7 +1,8 @@
-// SolidCraft Mobile Studio v2.20 Persistent PWA Service Worker
-// Caches immutable WASM/JS/vault assets for instant offline wake while never serving stale HTML when online.
-const STATIC_CACHE = 'solidcraft-studio-static-v221';
-const WASM_CACHE = 'solidcraft-mobile-wasm-v2';
+// SolidCraft Mobile & Desktop Studio Service Worker (v230)
+// Serves chunk-assembled WASM transparently, caches immutable assets for instant resume,
+// and never force-navigates active clients on background/foreground transitions.
+const STATIC_CACHE = 'solidcraft-studio-static-v230';
+const WASM_CACHE = 'solidcraft-mobile-wasm-v230';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -10,20 +11,31 @@ self.addEventListener('install', () => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    let purgedLegacyV1 = false;
     for (const k of keys) {
       if (k !== STATIC_CACHE && k !== WASM_CACHE) {
-        if (k.startsWith('solidcraft-app')) purgedLegacyV1 = true;
         await caches.delete(k);
       }
     }
     await self.clients.claim();
-    if (purgedLegacyV1) {
-      const clients = await self.clients.matchAll({ type: 'window' });
-      for (const c of clients) c.navigate(c.url).catch(() => {});
-    }
   })());
 });
+
+async function assembleChunkedWasm() {
+  const mfResp = await fetch(new URL('./wasm/manifest.json', self.location.href), { cache: 'no-cache' });
+  if (!mfResp.ok) throw new Error(`WASM manifest HTTP ${mfResp.status}`);
+  const mf = await mfResp.json();
+  const chunks = await Promise.all(
+    mf.parts.map(async (part) => {
+      const r = await fetch(new URL(`./${part.file}`, self.location.href));
+      if (!r.ok) throw new Error(`Chunk ${part.file} HTTP ${r.status}`);
+      return new Uint8Array(await r.arrayBuffer());
+    })
+  );
+  const gzBlob = new Blob(chunks, { type: 'application/gzip' });
+  const stream = gzBlob.stream().pipeThrough(new DecompressionStream('gzip'));
+  const buf = await new Response(stream).arrayBuffer();
+  return new Response(buf, { headers: { 'Content-Type': 'application/wasm' } });
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -31,23 +43,31 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
-  if (path.includes('virtual_drive/')) return;
+
+  if (path.endsWith('.wasm')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(WASM_CACHE);
+      const hit = await cache.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+      const built = await assembleChunkedWasm();
+      cache.put(req, built.clone()).catch(() => {});
+      return built;
+    })());
+    return;
+  }
 
   const isImmutableAsset =
-    path.includes('/wasm/') ||
-    path.endsWith('.wasm') ||
+    path.includes('/wasm/sc_wasm_') ||
     path.endsWith('.js') ||
     path.endsWith('.css') ||
     path.includes('/icons/') ||
     path.includes('/fonts/') ||
-    path.includes('/skills/') ||
     /\/drive_vault\/drv_\d+\.enc$/.test(path);
 
   if (isImmutableAsset && !path.endsWith('/sw.js')) {
     event.respondWith((async () => {
-      const targetCache = path.endsWith('.wasm') ? WASM_CACHE : STATIC_CACHE;
-      const cache = await caches.open(targetCache);
-      const hit = (await cache.match(req)) || (path.endsWith('.wasm') ? await cache.match(url.pathname.split('/').pop(), { ignoreSearch: true }) : null);
+      const cache = await caches.open(STATIC_CACHE);
+      const hit = await cache.match(req);
       if (hit) return hit;
       const resp = await fetch(req);
       if (resp && resp.ok) cache.put(req, resp.clone()).catch(() => {});
@@ -56,7 +76,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML / manifest: always fetch fresh from network first; fall back to cache ONLY if offline
   if (req.mode === 'navigate' || path.endsWith('.html') || path.endsWith('/')) {
     event.respondWith((async () => {
       const cache = await caches.open(STATIC_CACHE);

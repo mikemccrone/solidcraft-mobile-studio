@@ -1,14 +1,14 @@
 {
   "id": "/solidcraft-mobile-studio/",
-  "name": "SolidCraft Mobile Studio",
+  "name": "SolidCraft",
   "short_name": "SolidCraft",
-  "description": "Mobile & Desktop Parametric CAD Studio synced with Google Drive (m_dev.sc) and AI Assistant.",
+  "description": "Parametric 3D CAD built in Rust with Google Drive sync and built-in AI Assistant.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "window-controls-overlay"],
-  "background_color": "#0e131d",
-  "theme_color": "#111622",
+  "background_color": "#1c1f26",
+  "theme_color": "#1c1f26",
   "launch_handler": {
     "client_mode": "focus-existing"
   },

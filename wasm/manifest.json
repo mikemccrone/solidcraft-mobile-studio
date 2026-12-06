@@ -1,24 +1,24 @@
 {
-  "wasm_file": "solidcraft-web-7fbfae90f8f8f754_bg.wasm",
-  "js_file": "solidcraft-web-7fbfae90f8f8f754.js",
-  "compressed_bytes": 66992739,
-  "raw_bytes": 189166340,
+  "wasm_file": "solidcraft-web-aea80374217451d3_bg.wasm",
+  "js_file": "solidcraft-web-aea80374217451d3.js",
+  "compressed_bytes": 66742160,
+  "raw_bytes": 229585489,
   "parts": [
     {
-      "file": "wasm/sc_wasm_00.part",
+      "file": "wasm/sc_wasm_aea80374217451d3_00.part",
       "bytes": 16777216
     },
     {
-      "file": "wasm/sc_wasm_01.part",
+      "file": "wasm/sc_wasm_aea80374217451d3_01.part",
       "bytes": 16777216
     },
     {
-      "file": "wasm/sc_wasm_02.part",
+      "file": "wasm/sc_wasm_aea80374217451d3_02.part",
       "bytes": 16777216
     },
     {
-      "file": "wasm/sc_wasm_03.part",
-      "bytes": 16661091
+      "file": "wasm/sc_wasm_aea80374217451d3_03.part",
+      "bytes": 16410512
     }
   ]
 }
