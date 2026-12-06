@@ -86,7 +86,7 @@ jobs:
           open(p, "w").write(txt)
 
           idx = open("index.html").read()
-          idx = idx.replace('data-wasm-opt="z" ', '').replace('data-wasm-opt="z"', '')
+          idx = idx.replace('data-wasm-opt="z"', 'data-wasm-opt="0"')
           open("index.html", "w").write(idx)
           PY
           sed -i '/^\[\[hooks\]\]/,$d' Trunk.toml
